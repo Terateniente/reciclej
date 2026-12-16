@@ -370,24 +370,29 @@ export function CameraScreen() {
           </View>
         )}
 
-        {/* Missing Model Banner (only shown if bundled model not loaded) */}
-        {!isSimulationMode && yoloModel.status !== 'ready' && Platform.OS !== 'web' && (
-          <View style={styles.modelBanner}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.modelBannerTitle}>
-                {yoloModel.status === 'error'
-                  ? 'Error cargando reciclaje.tflite'
-                  : 'Importar modelo .tflite'}
-              </Text>
-              <Text style={styles.modelBannerSub}>
-                {yoloModel.errorMessage ?? 'Selecciona reciclaje.tflite o activa el modo simulación.'}
-              </Text>
+        {/* Missing / Error Model Banner (compact, never obscures permission screen) */}
+        {!isSimulationMode &&
+          hasPermission &&
+          yoloModel.status !== 'ready' &&
+          yoloModel.status !== 'loading' &&
+          Platform.OS !== 'web' && (
+            <View style={styles.modelBanner}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modelBannerTitle} numberOfLines={1}>
+                  {yoloModel.status === 'error'
+                    ? 'Error cargando reciclaje.tflite'
+                    : 'Importar modelo .tflite'}
+                </Text>
+                <Text style={styles.modelBannerSub} numberOfLines={3}>
+                  {yoloModel.errorMessage ??
+                    'Selecciona reciclaje.tflite o activa el modo simulación.'}
+                </Text>
+              </View>
+              <Pressable style={styles.importBtn} onPress={handleImportModel}>
+                <Text style={styles.importBtnText}>Importar</Text>
+              </Pressable>
             </View>
-            <Pressable style={styles.importBtn} onPress={handleImportModel}>
-              <Text style={styles.importBtnText}>Importar</Text>
-            </Pressable>
-          </View>
-        )}
+          )}
       </View>
 
       {/* Bottom Eco Monitoring Deck */}
