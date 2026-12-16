@@ -101,7 +101,20 @@ export function NativeYoloCamera({
         }
 
         const t0 = Date.now();
-        const pixelBuffer = frame.getPixelBuffer();
+        // On Android (minSdk 24), frame.getPixelBuffer() may hit HardwareBuffer (requires NDK API 26).
+        // Reading planes[0].getPixelBuffer() wraps the direct ByteBuffer cleanly on all Android versions.
+        const planes = frame.getPlanes();
+        const primaryPlane = planes.length > 0 ? planes[0] : null;
+        const pixelBuffer = primaryPlane
+          ? primaryPlane.getPixelBuffer()
+          : frame.getPixelBuffer();
+        const bytesPerRow =
+          primaryPlane && primaryPlane.bytesPerRow > 0
+            ? primaryPlane.bytesPerRow
+            : frame.bytesPerRow > 0
+              ? frame.bytesPerRow
+              : undefined;
+
         const layout: PixelLayout =
           frame.pixelFormat === 'rgb-bgra-8-bit'
             ? 'bgra'
@@ -112,7 +125,7 @@ export function NativeYoloCamera({
         const inputBuffer = preprocessRgbFrameToTensor(pixelBuffer, {
           sourceWidth: frame.width,
           sourceHeight: frame.height,
-          sourceBytesPerRow: frame.bytesPerRow > 0 ? frame.bytesPerRow : undefined,
+          sourceBytesPerRow: bytesPerRow,
           sourceLayout: layout,
           targetSize: modelMeta.resolvedInputSize,
           quantization: modelMeta.inputDtype,
