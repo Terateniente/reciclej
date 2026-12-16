@@ -1,15 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { NitroModules } from 'react-native-nitro-modules';
 import {
   Camera,
   useCameraDevice,
   useFrameOutput,
 } from 'react-native-vision-camera';
 import type { TfliteModel } from 'react-native-fast-tflite';
-import { scheduleOnRN } from 'react-native-worklets';
+import { createSynchronizable, scheduleOnRN } from 'react-native-worklets';
 import { Palette } from '@/src/core/theme/palette';
-import { decodeYolo11Output } from '@/src/core/yolo/decoder';
+import { decodeYoloOutput } from '@/src/core/yolo/decoder';
 import {
   preprocessRgbFrameToTensor,
   type InputQuantization,
@@ -26,6 +26,7 @@ interface NativeYoloCameraProps {
   iouThreshold: number;
   targetFps: number;
   onResult: (detections: Detection[], fps: number, inferenceMs: number) => void;
+  onFrameError?: (message: string) => void;
 }
 
 export function NativeYoloCamera({
@@ -36,9 +37,18 @@ export function NativeYoloCamera({
   iouThreshold,
   targetFps,
   onResult,
+  onFrameError,
 }: NativeYoloCameraProps) {
   const device = useCameraDevice('back');
-  const lastProcessedMs = useSharedValue(0);
+  const lastProcessedMs = useMemo(() => createSynchronizable(0), []);
+  const lastErrorMs = useMemo(() => createSynchronizable(0), []);
+
+  // Box the Nitro HybridObject so react-native-worklets can transfer it safely
+  // onto the dedicated VisionCamera Frame Processor runtime thread.
+  const boxedModel = useMemo(
+    () => (model != null ? NitroModules.box(model) : null),
+    [model]
+  );
 
   const modelMeta = useMemo(() => {
     if (!model) return null;
@@ -65,26 +75,30 @@ export function NativeYoloCamera({
     };
   }, [model, inputSize]);
 
-  const frameOutput = useFrameOutput({
-    pixelFormat: 'rgb',
-    targetResolution: { width: inputSize, height: inputSize },
-    enablePreviewSizedOutputBuffers: true,
-    enablePhysicalBufferRotation: true,
-    dropFramesWhileBusy: true,
-    onFrame(frame) {
+  const handleFrame = useCallback(
+    (frame: Parameters<NonNullable<Parameters<typeof useFrameOutput>[0]['onFrame']>>[0]) => {
       'worklet';
       try {
-        if (!model || !modelMeta || !frame.hasPixelBuffer) {
+        if (!boxedModel || !modelMeta) {
           return;
         }
 
         const now = Date.now();
-        const minIntervalMs = Math.max(1000 / Math.max(1, targetFps), 50);
-        const deltaMs = now - lastProcessedMs.value;
-        if (deltaMs < minIntervalMs) {
+        const minIntervalMs = Math.max(1000 / Math.max(1, targetFps), 80);
+        const prev = lastProcessedMs.getDirty();
+        const deltaMs = prev > 0 ? now - prev : minIntervalMs;
+        if (prev > 0 && deltaMs < minIntervalMs) {
           return;
         }
-        lastProcessedMs.value = now;
+        lastProcessedMs.setBlocking(now);
+
+        if (!frame.hasPixelBuffer) {
+          if (onFrameError && now - lastErrorMs.getDirty() > 3000) {
+            lastErrorMs.setBlocking(now);
+            scheduleOnRN(onFrameError, `Frame sin PixelBuffer (${frame.pixelFormat})`);
+          }
+          return;
+        }
 
         const t0 = Date.now();
         const pixelBuffer = frame.getPixelBuffer();
@@ -98,13 +112,14 @@ export function NativeYoloCamera({
         const inputBuffer = preprocessRgbFrameToTensor(pixelBuffer, {
           sourceWidth: frame.width,
           sourceHeight: frame.height,
-          sourceBytesPerRow: frame.bytesPerRow,
+          sourceBytesPerRow: frame.bytesPerRow > 0 ? frame.bytesPerRow : undefined,
           sourceLayout: layout,
           targetSize: modelMeta.resolvedInputSize,
           quantization: modelMeta.inputDtype,
         });
 
-        const outputs = model.runSync([inputBuffer]);
+        const tflite = boxedModel.unbox();
+        const outputs = tflite.runSync([inputBuffer]);
         const rawOut = outputs[0];
         if (!rawOut) {
           return;
@@ -117,23 +132,54 @@ export function NativeYoloCamera({
               ? new Uint8Array(rawOut)
               : new Float32Array(rawOut);
 
-        const detections = decodeYolo11Output(typedOut, {
+        const detections = decodeYoloOutput(typedOut, {
           outputShape: modelMeta.outputShape,
           inputSize: modelMeta.resolvedInputSize,
           confidenceThreshold,
           iouThreshold,
-          maxDetections: 50,
+          maxDetections: 40,
         });
 
         const inferenceMs = Math.max(1, Date.now() - t0);
         const measuredFps = deltaMs > 0 ? Math.min(30, 1000 / deltaMs) : targetFps;
 
         scheduleOnRN(onResult, detections, measuredFps, inferenceMs);
+      } catch (err) {
+        const nowErr = Date.now();
+        if (onFrameError && nowErr - lastErrorMs.getDirty() > 2500) {
+          lastErrorMs.setBlocking(nowErr);
+          const msg =
+            typeof err === 'object' && err !== null && 'message' in err
+              ? String((err as { message: unknown }).message)
+              : String(err);
+          scheduleOnRN(onFrameError, msg);
+        }
       } finally {
         frame.dispose();
       }
     },
+    [
+      boxedModel,
+      modelMeta,
+      targetFps,
+      confidenceThreshold,
+      iouThreshold,
+      onResult,
+      onFrameError,
+      lastProcessedMs,
+      lastErrorMs,
+    ]
+  );
+
+  const frameOutput = useFrameOutput({
+    pixelFormat: 'rgb',
+    targetResolution: { width: inputSize, height: inputSize },
+    enablePhysicalBufferRotation: true,
+    dropFramesWhileBusy: true,
+    onFrame: handleFrame,
   });
+
+  const outputs = useMemo(() => [frameOutput], [frameOutput]);
 
   if (!device) {
     return (
@@ -151,7 +197,7 @@ export function NativeYoloCamera({
       style={StyleSheet.absoluteFill}
       device={device}
       isActive={isActive}
-      outputs={[frameOutput]}
+      outputs={outputs}
       resizeMode="cover"
       enableNativeTapToFocusGesture
       enableNativeZoomGesture

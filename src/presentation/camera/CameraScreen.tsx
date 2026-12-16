@@ -123,6 +123,7 @@ export function CameraScreen() {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [frameError, setFrameError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [sessionName, setSessionName] = useState('');
@@ -205,6 +206,14 @@ export function CameraScreen() {
     }
   }, [sessionName, sessionNotes, stopAndSaveRecording]);
 
+  const handleFrameResult = useCallback(
+    (detections: Detection[], fps: number, ms: number) => {
+      setFrameError(null);
+      pushFrameResult(detections, fps, ms);
+    },
+    [pushFrameResult]
+  );
+
   const showNativeCamera = !isSimulationMode && Platform.OS !== 'web' && hasPermission;
   const activeBannerMeta = lastDetectedBanner
     ? RECYCLE_CLASSES.find((c) => c.name === lastDetectedBanner.className) ?? null
@@ -223,7 +232,8 @@ export function CameraScreen() {
             confidenceThreshold={settings.confidenceThreshold}
             iouThreshold={settings.iouThreshold}
             targetFps={settings.targetFps}
-            onResult={pushFrameResult}
+            onResult={handleFrameResult}
+            onFrameError={setFrameError}
           />
         ) : isSimulationMode ? (
           <View style={styles.simCanvas}>
@@ -367,6 +377,23 @@ export function CameraScreen() {
                 {Math.round((lastDetectedBanner?.confidence ?? 0) * 100)}%
               </Text>
             </View>
+          </View>
+        )}
+
+        {/* Frame processor diagnostic pill (only shown if worklet throws) */}
+        {frameError && !isSimulationMode && (
+          <View style={styles.modelBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modelBannerTitle} numberOfLines={1}>
+                Diagnóstico de inferencia
+              </Text>
+              <Text style={styles.modelBannerSub} numberOfLines={2}>
+                {frameError}
+              </Text>
+            </View>
+            <Pressable style={styles.importBtn} onPress={() => setFrameError(null)}>
+              <Text style={styles.importBtnText}>OK</Text>
+            </Pressable>
           </View>
         )}
 

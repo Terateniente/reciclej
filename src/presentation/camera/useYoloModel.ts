@@ -24,7 +24,9 @@ export interface UseYoloModelResult {
 const LOCAL_MODEL_FILENAME = 'reciclaje.tflite';
 
 function getPreferredDelegates(): TensorflowModelDelegate[] {
-  if (Platform.OS === 'android') return ['android-gpu'];
+  // On Android, TfLiteGpuDelegateV2 is bound to the thread that creates it (JS thread),
+  // which causes kTfLiteError when invoked on VisionCamera's Frame Processor thread.
+  // LiteRT CPU (XNNPACK SIMD) is thread-safe across worklets and supports 100% of YOLOv8n ops.
   if (Platform.OS === 'ios') return ['core-ml'];
   return [];
 }
@@ -89,14 +91,14 @@ export function useYoloModel(): UseYoloModelResult {
         const loaded = await loadTensorflowModel(urlSource, preferred);
         setModel(loaded);
         setModelFileName(label);
-        setDelegateLabel(preferred.length > 0 ? preferred[0].toUpperCase() : 'CPU');
+        setDelegateLabel(preferred.length > 0 ? preferred[0].toUpperCase() : 'XNNPACK');
         setStatus('ready');
       } catch {
         try {
           const loadedCpu = await loadTensorflowModel(urlSource, []);
           setModel(loadedCpu);
           setModelFileName(label);
-          setDelegateLabel('CPU');
+          setDelegateLabel('XNNPACK');
           setStatus('ready');
         } catch (cpuErr) {
           setModel(null);

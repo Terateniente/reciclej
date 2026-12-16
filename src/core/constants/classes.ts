@@ -91,7 +91,7 @@ export const MODEL_BENCHMARK = {
 
 export const YOLO_DEFAULTS = {
   inputSize: 640 as 640 | 416 | 320,
-  confidenceThreshold: 0.45,
+  confidenceThreshold: 0.35,
   iouThreshold: 0.45,
   cooldownSec: 3.0,
   maxDetections: 40,
