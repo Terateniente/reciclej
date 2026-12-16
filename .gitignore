@@ -39,3 +39,10 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Python / ML tools
+.venv/
+__pycache__/
+*.pyc
+runs/
+scripts/backend/avicola_server.db
