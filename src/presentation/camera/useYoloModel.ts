@@ -20,7 +20,7 @@ export interface UseYoloModelResult {
   reloadModel: () => Promise<void>;
 }
 
-const LOCAL_MODEL_FILENAME = 'aves.tflite';
+const LOCAL_MODEL_FILENAME = 'reciclaje.tflite';
 
 function getPreferredDelegates(): TensorflowModelDelegate[] {
   if (Platform.OS === 'android') return ['android-gpu'];
@@ -48,7 +48,6 @@ export function useYoloModel(): UseYoloModelResult {
         setDelegateLabel(preferred.length > 0 ? preferred[0].toUpperCase() : 'CPU');
         setStatus('ready');
       } catch {
-        // Automatic fallback to CPU delegate if hardware delegate rejects an operator
         try {
           const loadedCpu = await loadTensorflowModel(source, []);
           setModel(loadedCpu);
@@ -77,16 +76,14 @@ export function useYoloModel(): UseYoloModelResult {
       return;
     }
 
-    // 1. Check for a user-imported model saved in app documents
     const localFile = new File(Paths.document, LOCAL_MODEL_FILENAME);
     if (localFile.exists) {
       await loadFromSource({ url: localFile.uri }, LOCAL_MODEL_FILENAME);
       return;
     }
 
-    // 2. Fallback to bundled asset if configured in modelSource.ts
     if (BUNDLED_MODEL_SOURCE !== null) {
-      await loadFromSource(BUNDLED_MODEL_SOURCE, 'aves.tflite (bundle)');
+      await loadFromSource(BUNDLED_MODEL_SOURCE, 'reciclaje.tflite (integrado)');
       return;
     }
 

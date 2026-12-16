@@ -1,7 +1,7 @@
 import {
-  NUM_POULTRY_CLASSES,
-  POULTRY_CLASS_NAMES,
-  type PoultryClassId,
+  NUM_RECYCLE_CLASSES,
+  RECYCLE_CLASS_NAMES,
+  type RecycleClassId,
 } from '@/src/core/constants/classes';
 import type { BoundingBox, Detection } from '@/src/domain/entities/detection';
 
@@ -91,14 +91,14 @@ export function applyNms(
 }
 
 /**
- * Decodes Ultralytics YOLO11n TFLite output tensors into normalized Detection objects.
+ * Decodes Ultralytics YOLOv8n / YOLO11n TFLite output tensors into normalized Detection objects.
  *
  * Supported output shapes:
- * - [1, 4 + numClasses, numAnchors] -> standard Ultralytics YOLO11 export (e.g. [1, 7, 8400])
+ * - [1, 4 + numClasses, numAnchors] -> standard Ultralytics export (e.g. [1, 7, 8400])
  * - [1, numAnchors, 4 + numClasses] -> transposed export (e.g. [1, 8400, 7])
  * - [1, maxDetections, 6]           -> end-to-end NMS export [x1, y1, x2, y2, score, classId]
  */
-export function decodeYolo11Output(
+export function decodeYoloOutput(
   rawData: TypedArrayOutput,
   options: YoloDecodeOptions
 ): Detection[] {
@@ -108,7 +108,7 @@ export function decodeYolo11Output(
     inputSize,
     confidenceThreshold,
     iouThreshold,
-    maxDetections = 50,
+    maxDetections = 40,
     quantizationScale,
     quantizationZeroPoint = 0,
   } = options;
@@ -127,9 +127,9 @@ export function decodeYolo11Output(
 
   const dim1 = outputShape.length === 3 ? outputShape[1] : outputShape[0];
   const dim2 = outputShape.length === 3 ? outputShape[2] : outputShape[1];
-  const expectedChannels = 4 + NUM_POULTRY_CLASSES; // 7 (cx, cy, w, h, Gallina, Gallo, Pollo)
+  const expectedChannels = 4 + NUM_RECYCLE_CLASSES; // 7 (cx, cy, w, h, Lata, Carton, Vidrio)
 
-  // Case 1: End-to-end NMS export [1, N, 6] -> [x1, y1, x2, y2, conf, classId]
+  // Case 1: End-to-end NMS export [1, N, 6]
   if (dim2 === 6 && dim1 !== expectedChannels) {
     const results: Detection[] = [];
     for (let i = 0; i < dim1; i++) {
@@ -138,7 +138,7 @@ export function decodeYolo11Output(
       if (confidence < confidenceThreshold) continue;
 
       const classIdRaw = Math.round(readVal(base + 5));
-      if (classIdRaw < 0 || classIdRaw >= NUM_POULTRY_CLASSES) continue;
+      if (classIdRaw < 0 || classIdRaw >= NUM_RECYCLE_CLASSES) continue;
 
       let x1 = readVal(base);
       let y1 = readVal(base + 1);
@@ -162,11 +162,11 @@ export function decodeYolo11Output(
 
       if (width <= 0.002 || height <= 0.002) continue;
 
-      const classId = classIdRaw as PoultryClassId;
+      const classId = classIdRaw as RecycleClassId;
       results.push({
         id: `det-${classId}-${i}`,
         classId,
-        className: POULTRY_CLASS_NAMES[classId],
+        className: RECYCLE_CLASS_NAMES[classId],
         confidence,
         box: { x: cx1, y: cy1, width, height },
       });
@@ -180,7 +180,7 @@ export function decodeYolo11Output(
   const isChannelsFirst = dim1 === expectedChannels || (dim1 < dim2 && dim1 >= 5);
   const numChannels = isChannelsFirst ? dim1 : dim2;
   const numAnchors = isChannelsFirst ? dim2 : dim1;
-  const numClasses = Math.min(NUM_POULTRY_CLASSES, numChannels - 4);
+  const numClasses = Math.min(NUM_RECYCLE_CLASSES, numChannels - 4);
 
   if (numClasses <= 0 || numAnchors <= 0) {
     return [];
@@ -208,8 +208,6 @@ export function decodeYolo11Output(
     let w = readVal(isChannelsFirst ? 2 * numAnchors + a : a * numChannels + 2);
     let h = readVal(isChannelsFirst ? 3 * numAnchors + a : a * numChannels + 3);
 
-    // Ultralytics TFLite exports typically normalize coords to [0..1],
-    // while some exports keep pixel coordinates [0..inputSize].
     const isPixelSpace = Math.max(Math.abs(cx), Math.abs(cy), Math.abs(w), Math.abs(h)) > 2;
     if (isPixelSpace && inputSize > 0) {
       cx /= inputSize;
@@ -227,11 +225,11 @@ export function decodeYolo11Output(
 
     if (boxWidth <= 0.002 || boxHeight <= 0.002) continue;
 
-    const classId = bestClass as PoultryClassId;
+    const classId = bestClass as RecycleClassId;
     candidates.push({
       id: `det-${classId}-${a}`,
       classId,
-      className: POULTRY_CLASS_NAMES[classId],
+      className: RECYCLE_CLASS_NAMES[classId],
       confidence: bestScore,
       box: {
         x: x1,
@@ -244,3 +242,6 @@ export function decodeYolo11Output(
 
   return applyNms(candidates, iouThreshold, maxDetections);
 }
+
+/** Backwards-compatible alias */
+export const decodeYolo11Output = decodeYoloOutput;

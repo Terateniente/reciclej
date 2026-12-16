@@ -1,27 +1,29 @@
+import { RECYCLE_CLASSES } from '@/src/core/constants/classes';
 import type {
   InspectionSession,
-  PoultryCounts,
+  RecycleCounts,
 } from '@/src/domain/entities/detection';
 import { createEmptyCounts } from '@/src/domain/entities/detection';
 
 export interface DailyTrendPoint {
   dateKey: string;
   label: string;
-  Gallina: number;
-  Gallo: number;
-  Pollo: number;
+  Lata: number;
+  Carton: number;
+  Vidrio: number;
   total: number;
 }
 
 export interface DashboardStats {
   totalSessions: number;
   unsyncedSessions: number;
-  totals: PoultryCounts;
+  totals: RecycleCounts;
   percentages: {
-    Gallina: number;
-    Gallo: number;
-    Pollo: number;
+    Lata: number;
+    Carton: number;
+    Vidrio: number;
   };
+  co2SavedGrams: number;
   avgFps: number;
   avgConfidence: number;
   peakTotal: number;
@@ -38,9 +40,9 @@ export interface SessionSyncSummary {
   avg_confidence: number;
   peak_total: number;
   counts: {
-    gallina: number;
-    gallo: number;
-    pollo: number;
+    lata: number;
+    carton: number;
+    vidrio: number;
     total: number;
   };
   model_name: string;
@@ -59,9 +61,9 @@ export function aggregateDashboardStats(
   const byDay = new Map<string, DailyTrendPoint>();
 
   for (const s of sessions) {
-    totals.Gallina += s.counts.Gallina;
-    totals.Gallo += s.counts.Gallo;
-    totals.Pollo += s.counts.Pollo;
+    totals.Lata += s.counts.Lata;
+    totals.Carton += s.counts.Carton;
+    totals.Vidrio += s.counts.Vidrio;
     totals.total += s.counts.total;
     fpsSum += s.avgFps;
     confSum += s.avgConfidence;
@@ -78,21 +80,26 @@ export function aggregateDashboardStats(
     const existing = byDay.get(dateKey) ?? {
       dateKey,
       label,
-      Gallina: 0,
-      Gallo: 0,
-      Pollo: 0,
+      Lata: 0,
+      Carton: 0,
+      Vidrio: 0,
       total: 0,
     };
 
-    existing.Gallina += s.counts.Gallina;
-    existing.Gallo += s.counts.Gallo;
-    existing.Pollo += s.counts.Pollo;
+    existing.Lata += s.counts.Lata;
+    existing.Carton += s.counts.Carton;
+    existing.Vidrio += s.counts.Vidrio;
     existing.total += s.counts.total;
     byDay.set(dateKey, existing);
   }
 
   const count = sessions.length;
   const denom = totals.total > 0 ? totals.total : 1;
+
+  const co2SavedGrams =
+    totals.Lata * RECYCLE_CLASSES[0].co2GramsPerUnit +
+    totals.Carton * RECYCLE_CLASSES[1].co2GramsPerUnit +
+    totals.Vidrio * RECYCLE_CLASSES[2].co2GramsPerUnit;
 
   const dailyTrend = Array.from(byDay.values())
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
@@ -103,10 +110,11 @@ export function aggregateDashboardStats(
     unsyncedSessions,
     totals,
     percentages: {
-      Gallina: totals.total > 0 ? (totals.Gallina / denom) * 100 : 0,
-      Gallo: totals.total > 0 ? (totals.Gallo / denom) * 100 : 0,
-      Pollo: totals.total > 0 ? (totals.Pollo / denom) * 100 : 0,
+      Lata: totals.total > 0 ? (totals.Lata / denom) * 100 : 0,
+      Carton: totals.total > 0 ? (totals.Carton / denom) * 100 : 0,
+      Vidrio: totals.total > 0 ? (totals.Vidrio / denom) * 100 : 0,
     },
+    co2SavedGrams,
     avgFps: count > 0 ? fpsSum / count : 0,
     avgConfidence: count > 0 ? confSum / count : 0,
     peakTotal,
@@ -123,8 +131,7 @@ function escapeCsvCell(value: string | number | boolean): string {
 }
 
 /**
- * Generates an RFC-4180 UTF-8 CSV (with BOM for Excel Spanish accents) of inspection sessions.
- * Privacy rule: contains only aggregated counts & metadata, never images.
+ * Generates an RFC-4180 UTF-8 CSV (with BOM for Excel) of recycling sessions.
  */
 export function buildSessionsCsv(sessions: readonly InspectionSession[]): string {
   const headers = [
@@ -133,11 +140,11 @@ export function buildSessionsCsv(sessions: readonly InspectionSession[]): string
     'Inicio_ISO',
     'Fin_ISO',
     'Duracion_seg',
-    'Gallina',
-    'Gallo',
-    'Pollo',
-    'Total',
-    'Pico_Simultaneo',
+    'Lata_TachoAmarillo',
+    'Carton_TachoAzul',
+    'Vidrio_TachoVerde',
+    'Total_Reciclado',
+    'Pico_EnEscena',
     'Confianza_Prom',
     'FPS_Prom',
     'Modelo',
@@ -154,9 +161,9 @@ export function buildSessionsCsv(sessions: readonly InspectionSession[]): string
       new Date(s.startedAt).toISOString(),
       new Date(s.endedAt).toISOString(),
       s.durationSec,
-      s.counts.Gallina,
-      s.counts.Gallo,
-      s.counts.Pollo,
+      s.counts.Lata,
+      s.counts.Carton,
+      s.counts.Vidrio,
       s.counts.total,
       s.peakTotal,
       s.avgConfidence.toFixed(3),
@@ -186,6 +193,7 @@ export function buildSessionsReportHtml(
   generatedAt: Date = new Date()
 ): string {
   const dateStr = generatedAt.toLocaleString('es-ES');
+  const co2Kg = (stats.co2SavedGrams / 1000).toFixed(2);
 
   const rowsHtml = sessions
     .map(
@@ -194,9 +202,9 @@ export function buildSessionsReportHtml(
         <td>${escapeHtml(s.name)}</td>
         <td>${escapeHtml(new Date(s.startedAt).toLocaleString('es-ES'))}</td>
         <td class="num">${s.durationSec}s</td>
-        <td class="num c-gal">${s.counts.Gallina}</td>
-        <td class="num c-glo">${s.counts.Gallo}</td>
-        <td class="num c-pol">${s.counts.Pollo}</td>
+        <td class="num c-lata">${s.counts.Lata}</td>
+        <td class="num c-carton">${s.counts.Carton}</td>
+        <td class="num c-vidrio">${s.counts.Vidrio}</td>
         <td class="num"><strong>${s.counts.total}</strong></td>
         <td class="num">${(s.avgConfidence * 100).toFixed(0)}%</td>
         <td class="num">${s.avgFps.toFixed(1)}</td>
@@ -208,19 +216,19 @@ export function buildSessionsReportHtml(
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>Reporte Avícola Visión - YOLO11n</title>
+  <title>Reporte EcoVisión - Clasificador Inteligente de Reciclaje</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 28px; }
     header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
     h1 { margin: 0 0 4px 0; font-size: 22px; color: #0f172a; }
     .subtitle { color: #475569; font-size: 12px; }
-    .kpi-grid { display: flex; gap: 12px; margin-bottom: 22px; }
-    .kpi { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc; }
-    .kpi-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; }
-    .kpi-value { font-size: 22px; font-weight: 700; margin-top: 4px; }
-    .c-gal { color: #059669; }
-    .c-glo { color: #d97706; }
-    .c-pol { color: #2563eb; }
+    .kpi-grid { display: flex; gap: 10px; margin-bottom: 22px; }
+    .kpi { flex: 1; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; background: #f8fafc; }
+    .kpi-label { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.6px; }
+    .kpi-value { font-size: 22px; font-weight: 800; margin-top: 4px; }
+    .c-lata { color: #ca8a04; }
+    .c-carton { color: #0284c7; }
+    .c-vidrio { color: #059669; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: left; }
     th { background: #0f172a; color: #ffffff; font-weight: 600; }
@@ -230,8 +238,8 @@ export function buildSessionsReportHtml(
 </head>
 <body>
   <header>
-    <h1>Avícola Visión — Reporte de Conteo con YOLO11n</h1>
-    <div class="subtitle">Generado localmente el ${escapeHtml(dateStr)} · Inferencia offline (sin almacenamiento de imágenes)</div>
+    <h1>EcoVisión — Reporte de Clasificación de Reciclaje (YOLOv8n)</h1>
+    <div class="subtitle">Generado localmente el ${escapeHtml(dateStr)} · Inferencia 100% offline · CO₂ evitado est.: ${co2Kg} kg</div>
   </header>
 
   <section class="kpi-grid">
@@ -240,19 +248,19 @@ export function buildSessionsReportHtml(
       <div class="kpi-value">${stats.totalSessions}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Gallinas (0)</div>
-      <div class="kpi-value c-gal">${stats.totals.Gallina}</div>
+      <div class="kpi-label">Latas · Tacho Amarillo</div>
+      <div class="kpi-value c-lata">${stats.totals.Lata}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Gallos (1)</div>
-      <div class="kpi-value c-glo">${stats.totals.Gallo}</div>
+      <div class="kpi-label">Cartón · Tacho Azul</div>
+      <div class="kpi-value c-carton">${stats.totals.Carton}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Pollos (2)</div>
-      <div class="kpi-value c-pol">${stats.totals.Pollo}</div>
+      <div class="kpi-label">Vidrio · Tacho Verde</div>
+      <div class="kpi-value c-vidrio">${stats.totals.Vidrio}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Total Aves</div>
+      <div class="kpi-label">Total Reciclado</div>
       <div class="kpi-value">${stats.totals.total}</div>
     </div>
   </section>
@@ -263,9 +271,9 @@ export function buildSessionsReportHtml(
         <th>Sesión</th>
         <th>Fecha</th>
         <th class="num">Duración</th>
-        <th class="num">Gallina</th>
-        <th class="num">Gallo</th>
-        <th class="num">Pollo</th>
+        <th class="num">Lata</th>
+        <th class="num">Cartón</th>
+        <th class="num">Vidrio</th>
         <th class="num">Total</th>
         <th class="num">Conf.</th>
         <th class="num">FPS</th>
@@ -277,15 +285,12 @@ export function buildSessionsReportHtml(
   </table>
 
   <footer>
-    Proyecto Avícola con IA · Clases: 0=Gallina, 1=Gallo, 2=Pollo · Privacidad: reporte estadístico sin imágenes.
+    EcoVisión · Clasificador Inteligente de Reciclaje (D:\\Malu) · Clases: 0=Lata (Amarillo), 1=Cartón (Azul), 2=Vidrio (Verde).
   </footer>
 </body>
 </html>`;
 }
 
-/**
- * Builds the privacy-preserving payload for the optional FastAPI sync endpoint.
- */
 export function buildSyncPayload(
   sessions: readonly InspectionSession[]
 ): { sessions: SessionSyncSummary[] } {
@@ -302,9 +307,9 @@ export function buildSyncPayload(
         avg_confidence: Number(s.avgConfidence.toFixed(4)),
         peak_total: s.peakTotal,
         counts: {
-          gallina: s.counts.Gallina,
-          gallo: s.counts.Gallo,
-          pollo: s.counts.Pollo,
+          lata: s.counts.Lata,
+          carton: s.counts.Carton,
+          vidrio: s.counts.Vidrio,
           total: s.counts.total,
         },
         model_name: s.modelName,

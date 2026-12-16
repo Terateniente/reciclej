@@ -1,4 +1,4 @@
-import type { PoultryClassId, PoultryClassName } from '@/src/core/constants/classes';
+import type { RecycleClassId, RecycleClassName } from '@/src/core/constants/classes';
 
 /** Normalized bounding box coordinates in [0, 1] relative to the model input frame. */
 export interface BoundingBox {
@@ -10,22 +10,22 @@ export interface BoundingBox {
 
 export interface Detection {
   id: string;
-  classId: PoultryClassId;
-  className: PoultryClassName;
+  classId: RecycleClassId;
+  className: RecycleClassName;
   confidence: number;
   box: BoundingBox;
 }
 
-export interface PoultryCounts {
-  Gallina: number;
-  Gallo: number;
-  Pollo: number;
+export interface RecycleCounts {
+  Lata: number;
+  Carton: number;
+  Vidrio: number;
   total: number;
 }
 
 export interface DetectionSample {
   timestamp: number;
-  counts: PoultryCounts;
+  counts: RecycleCounts;
   avgConfidence: number;
   fps: number;
 }
@@ -38,7 +38,7 @@ export interface InspectionSession {
   durationSec: number;
   avgFps: number;
   peakTotal: number;
-  counts: PoultryCounts;
+  counts: RecycleCounts;
   avgConfidence: number;
   modelName: string;
   notes: string;
@@ -49,9 +49,9 @@ export interface DetectionEventRecord {
   id?: number;
   sessionId: string;
   timestamp: number;
-  gallinaCount: number;
-  galloCount: number;
-  polloCount: number;
+  lataCount: number;
+  cartonCount: number;
+  vidrioCount: number;
   totalCount: number;
   avgConfidence: number;
   fps: number;
@@ -63,40 +63,40 @@ export interface CreateSessionInput {
   endedAt: number;
   avgFps: number;
   peakTotal: number;
-  counts: PoultryCounts;
+  counts: RecycleCounts;
   avgConfidence: number;
   modelName: string;
   notes?: string;
   events: DetectionSample[];
 }
 
-export function createEmptyCounts(): PoultryCounts {
+export function createEmptyCounts(): RecycleCounts {
   'worklet';
   return {
-    Gallina: 0,
-    Gallo: 0,
-    Pollo: 0,
+    Lata: 0,
+    Carton: 0,
+    Vidrio: 0,
     total: 0,
   };
 }
 
-export function countDetections(detections: readonly Detection[]): PoultryCounts {
+export function countDetections(detections: readonly Detection[]): RecycleCounts {
   'worklet';
-  let gallina = 0;
-  let gallo = 0;
-  let pollo = 0;
+  let lata = 0;
+  let carton = 0;
+  let vidrio = 0;
 
   for (let i = 0; i < detections.length; i++) {
     const classId = detections[i].classId;
-    if (classId === 0) gallina++;
-    else if (classId === 1) gallo++;
-    else if (classId === 2) pollo++;
+    if (classId === 0) lata++;
+    else if (classId === 1) carton++;
+    else if (classId === 2) vidrio++;
   }
 
   return {
-    Gallina: gallina,
-    Gallo: gallo,
-    Pollo: pollo,
-    total: gallina + gallo + pollo,
+    Lata: lata,
+    Carton: carton,
+    Vidrio: vidrio,
+    total: lata + carton + vidrio,
   };
 }

@@ -18,9 +18,9 @@ interface SessionRow {
   duration_sec: number;
   avg_fps: number;
   peak_total: number;
-  gallina_count: number;
-  gallo_count: number;
-  pollo_count: number;
+  lata_count: number;
+  carton_count: number;
+  vidrio_count: number;
   total_count: number;
   avg_confidence: number;
   model_name: string;
@@ -32,9 +32,9 @@ interface EventRow {
   id: number;
   session_id: string;
   timestamp: number;
-  gallina_count: number;
-  gallo_count: number;
-  pollo_count: number;
+  lata_count: number;
+  carton_count: number;
+  vidrio_count: number;
   total_count: number;
   avg_confidence: number;
   fps: number;
@@ -55,9 +55,9 @@ function mapRowToSession(row: SessionRow): InspectionSession {
     avgFps: row.avg_fps,
     peakTotal: row.peak_total,
     counts: {
-      Gallina: row.gallina_count,
-      Gallo: row.gallo_count,
-      Pollo: row.pollo_count,
+      Lata: row.lata_count,
+      Carton: row.carton_count,
+      Vidrio: row.vidrio_count,
       total: row.total_count,
     },
     avgConfidence: row.avg_confidence,
@@ -72,9 +72,9 @@ function mapRowToEvent(row: EventRow): DetectionEventRecord {
     id: row.id,
     sessionId: row.session_id,
     timestamp: row.timestamp,
-    gallinaCount: row.gallina_count,
-    galloCount: row.gallo_count,
-    polloCount: row.pollo_count,
+    lataCount: row.lata_count,
+    cartonCount: row.carton_count,
+    vidrioCount: row.vidrio_count,
     totalCount: row.total_count,
     avgConfidence: row.avg_confidence,
     fps: row.fps,
@@ -118,7 +118,7 @@ export class SQLiteSessionRepository implements ISessionRepository {
       await db.runAsync(
         `INSERT INTO sessions (
           id, name, started_at, ended_at, duration_sec, avg_fps, peak_total,
-          gallina_count, gallo_count, pollo_count, total_count,
+          lata_count, carton_count, vidrio_count, total_count,
           avg_confidence, model_name, notes, synced
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         [
@@ -129,9 +129,9 @@ export class SQLiteSessionRepository implements ISessionRepository {
           durationSec,
           input.avgFps,
           input.peakTotal,
-          input.counts.Gallina,
-          input.counts.Gallo,
-          input.counts.Pollo,
+          input.counts.Lata,
+          input.counts.Carton,
+          input.counts.Vidrio,
           input.counts.total,
           input.avgConfidence,
           input.modelName,
@@ -142,15 +142,15 @@ export class SQLiteSessionRepository implements ISessionRepository {
       for (const sample of input.events) {
         await db.runAsync(
           `INSERT INTO detection_events (
-            session_id, timestamp, gallina_count, gallo_count, pollo_count,
+            session_id, timestamp, lata_count, carton_count, vidrio_count,
             total_count, avg_confidence, fps
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             sample.timestamp,
-            sample.counts.Gallina,
-            sample.counts.Gallo,
-            sample.counts.Pollo,
+            sample.counts.Lata,
+            sample.counts.Carton,
+            sample.counts.Vidrio,
             sample.counts.total,
             sample.avgConfidence,
             sample.fps,

@@ -10,9 +10,6 @@ function generateSessionId(): string {
   return `ses_${Date.now()}_${rand}`;
 }
 
-/**
- * In-memory repository implementation used for automated unit tests and Web preview.
- */
 export class InMemorySessionRepository implements ISessionRepository {
   private sessions = new Map<string, InspectionSession>();
   private events = new Map<string, DetectionEventRecord[]>();
@@ -57,9 +54,9 @@ export class InMemorySessionRepository implements ISessionRepository {
         id: this.nextEventId++,
         sessionId: id,
         timestamp: sample.timestamp,
-        gallinaCount: sample.counts.Gallina,
-        galloCount: sample.counts.Gallo,
-        polloCount: sample.counts.Pollo,
+        lataCount: sample.counts.Lata,
+        cartonCount: sample.counts.Carton,
+        vidrioCount: sample.counts.Vidrio,
         totalCount: sample.counts.total,
         avgConfidence: sample.avgConfidence,
         fps: sample.fps,

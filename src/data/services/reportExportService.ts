@@ -25,7 +25,7 @@ export async function exportSessionsToCsv(
   sessions: readonly InspectionSession[]
 ): Promise<{ uri: string; shared: boolean }> {
   const csv = buildSessionsCsv(sessions);
-  const filename = `avicola_vision_${timestampSlug()}.csv`;
+  const filename = `ecovision_reciclaje_${timestampSlug()}.csv`;
 
   if (Platform.OS === 'web') {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -49,7 +49,7 @@ export async function exportSessionsToCsv(
   if (canShare) {
     await Sharing.shareAsync(file.uri, {
       mimeType: 'text/csv',
-      dialogTitle: 'Compartir reporte CSV de Avícola Visión',
+      dialogTitle: 'Compartir reporte CSV de EcoVisión',
       UTI: 'public.comma-separated-values-text',
     });
   }
@@ -74,7 +74,7 @@ export async function exportSessionsToPdf(
   if (canShare) {
     await Sharing.shareAsync(uri, {
       mimeType: 'application/pdf',
-      dialogTitle: 'Compartir reporte PDF de Avícola Visión',
+      dialogTitle: 'Compartir reporte PDF de EcoVisión',
       UTI: 'com.adobe.pdf',
     });
   }

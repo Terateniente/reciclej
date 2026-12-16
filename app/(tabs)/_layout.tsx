@@ -12,22 +12,33 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: Palette.surface,
           borderTopColor: Palette.border,
+          height: 62,
+          paddingBottom: 8,
+          paddingTop: 6,
+        },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '700',
         },
         headerStyle: {
           backgroundColor: Palette.surface,
         },
         headerTintColor: Palette.text,
+        headerTitleStyle: {
+          fontWeight: '800',
+          fontSize: 17,
+        },
         headerShadowVisible: false,
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Cámara',
-          headerTitle: 'Avícola Visión · YOLO11n',
+          title: 'Escáner',
+          headerTitle: 'EcoVisión · Reciclaje IA',
           tabBarIcon: ({ color, size }) => (
             <Ionicons
-              name="videocam-outline"
+              name="scan-outline"
               size={size}
               color={typeof color === 'string' ? color : Palette.primary}
             />
@@ -38,10 +49,10 @@ export default function TabLayout() {
         name="dashboard"
         options={{
           title: 'Dashboard',
-          headerTitle: 'Estadísticas Avícolas',
+          headerTitle: 'Impacto y Tachos',
           tabBarIcon: ({ color, size }) => (
             <Ionicons
-              name="bar-chart-outline"
+              name="stats-chart-outline"
               size={size}
               color={typeof color === 'string' ? color : Palette.primary}
             />
@@ -66,7 +77,7 @@ export default function TabLayout() {
         name="reports"
         options={{
           title: 'Reportes',
-          headerTitle: 'Exportar y Sincronizar',
+          headerTitle: 'Exportar y Modelo',
           tabBarIcon: ({ color, size }) => (
             <Ionicons
               name="document-text-outline"

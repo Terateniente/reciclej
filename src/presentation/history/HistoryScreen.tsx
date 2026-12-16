@@ -14,6 +14,8 @@ import { Palette } from '@/src/core/theme/palette';
 import type { InspectionSession } from '@/src/domain/entities/detection';
 import { useAppStore } from '@/src/presentation/store/useAppStore';
 
+type FilterType = 'all' | 'Lata' | 'Carton' | 'Vidrio';
+
 export function HistoryScreen() {
   const sessions = useAppStore((s) => s.sessions);
   const isLoading = useAppStore((s) => s.isLoadingSessions);
@@ -21,17 +23,20 @@ export function HistoryScreen() {
   const deleteSession = useAppStore((s) => s.deleteSession);
 
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<FilterType>('all');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return sessions;
-    return sessions.filter(
-      (s) =>
+    return sessions.filter((s) => {
+      if (filter !== 'all' && s.counts[filter] <= 0) return false;
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
         s.notes.toLowerCase().includes(q) ||
         s.modelName.toLowerCase().includes(q)
-    );
-  }, [sessions, query]);
+      );
+    });
+  }, [sessions, query, filter]);
 
   const confirmDelete = (session: InspectionSession) => {
     Alert.alert(
@@ -48,17 +53,49 @@ export function HistoryScreen() {
     );
   };
 
+  const filterChips: Array<{ key: FilterType; label: string; color: string }> = [
+    { key: 'all', label: 'Todas', color: Palette.primary },
+    { key: 'Lata', label: 'Latas', color: Palette.lata },
+    { key: 'Carton', label: 'Cartón', color: Palette.carton },
+    { key: 'Vidrio', label: 'Vidrio', color: Palette.vidrio },
+  ];
+
   return (
     <View style={styles.container}>
       <View style={styles.searchWrap}>
         <Ionicons name="search-outline" size={18} color={Palette.textMuted} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Buscar galpón, lote o nota..."
+          placeholder="Buscar punto verde, módulo o nota..."
           placeholderTextColor={Palette.textMuted}
           value={query}
           onChangeText={setQuery}
         />
+      </View>
+
+      <View style={styles.filterRow}>
+        {filterChips.map((chip) => {
+          const active = filter === chip.key;
+          return (
+            <Pressable
+              key={chip.key}
+              style={[
+                styles.filterChip,
+                active && { backgroundColor: chip.color, borderColor: chip.color },
+              ]}
+              onPress={() => setFilter(chip.key)}
+            >
+              <Text
+                style={[
+                  styles.filterText,
+                  active && { color: Palette.bg, fontWeight: '800' },
+                ]}
+              >
+                {chip.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <FlatList
@@ -74,10 +111,10 @@ export function HistoryScreen() {
         }
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="time-outline" size={38} color={Palette.textMuted} />
-            <Text style={styles.emptyTitle}>Sin sesiones registradas</Text>
+            <Ionicons name="time-outline" size={40} color={Palette.textMuted} />
+            <Text style={styles.emptyTitle}>Sin registros de reciclaje</Text>
             <Text style={styles.emptySub}>
-              Las sesiones que grabes desde la cámara se guardarán aquí en SQLite offline.
+              Las sesiones guardadas desde el Escáner aparecen aquí almacenadas en SQLite local.
             </Text>
           </View>
         }
@@ -96,8 +133,8 @@ export function HistoryScreen() {
                     styles.syncBadge,
                     {
                       backgroundColor: item.synced
-                        ? 'rgba(16, 185, 129, 0.16)'
-                        : 'rgba(148, 163, 184, 0.16)',
+                        ? 'rgba(52, 211, 153, 0.16)'
+                        : 'rgba(148, 163, 184, 0.14)',
                     },
                   ]}
                 >
@@ -107,7 +144,7 @@ export function HistoryScreen() {
                       { color: item.synced ? Palette.primary : Palette.textSecondary },
                     ]}
                   >
-                    {item.synced ? 'Sincronizado' : 'Local'}
+                    {item.synced ? 'Sincronizado' : 'Offline'}
                   </Text>
                 </View>
                 <Pressable
@@ -121,28 +158,26 @@ export function HistoryScreen() {
             </View>
 
             <View style={styles.pillRow}>
-              <Text style={[styles.pill, { borderColor: Palette.gallina, color: Palette.gallina }]}>
-                Gallina: {item.counts.Gallina}
+              <Text style={[styles.pill, { borderColor: Palette.lata, color: Palette.lata }]}>
+                Lata: {item.counts.Lata}
               </Text>
-              <Text style={[styles.pill, { borderColor: Palette.gallo, color: Palette.gallo }]}>
-                Gallo: {item.counts.Gallo}
+              <Text style={[styles.pill, { borderColor: Palette.carton, color: Palette.carton }]}>
+                Cartón: {item.counts.Carton}
               </Text>
-              <Text style={[styles.pill, { borderColor: Palette.pollo, color: Palette.pollo }]}>
-                Pollo: {item.counts.Pollo}
+              <Text style={[styles.pill, { borderColor: Palette.vidrio, color: Palette.vidrio }]}>
+                Vidrio: {item.counts.Vidrio}
               </Text>
-              <Text style={[styles.pill, { borderColor: Palette.border, color: Palette.text }]}>
+              <Text style={[styles.pill, { borderColor: Palette.borderStrong, color: Palette.text }]}>
                 Total: {item.counts.total}
               </Text>
             </View>
 
             <Text style={styles.metaLine}>
-              Confianza: {(item.avgConfidence * 100).toFixed(0)}% · {item.avgFps.toFixed(1)} FPS ·{' '}
+              Conf: {(item.avgConfidence * 100).toFixed(0)}% · {item.avgFps.toFixed(1)} FPS ·{' '}
               {item.modelName}
             </Text>
 
-            {item.notes.length > 0 && (
-              <Text style={styles.notes}>{item.notes}</Text>
-            )}
+            {item.notes.length > 0 && <Text style={styles.notes}>{item.notes}</Text>}
           </View>
         )}
       />
@@ -161,21 +196,40 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surface,
     borderWidth: 1,
     borderColor: Palette.border,
-    borderRadius: 12,
+    borderRadius: 14,
     margin: 16,
-    marginBottom: 8,
-    paddingHorizontal: 12,
+    marginBottom: 10,
+    paddingHorizontal: 14,
     gap: 8,
   },
   searchInput: {
     flex: 1,
     color: Palette.text,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 14,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    gap: 8,
+    marginBottom: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    backgroundColor: Palette.surface,
+  },
+  filterText: {
+    color: Palette.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
   },
   listContent: {
     padding: 16,
-    paddingTop: 8,
+    paddingTop: 6,
     gap: 12,
   },
   empty: {
@@ -186,7 +240,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     color: Palette.text,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   emptySub: {
     color: Palette.textSecondary,
@@ -196,7 +250,7 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Palette.border,
     padding: 14,
@@ -210,7 +264,7 @@ const styles = StyleSheet.create({
   sessionName: {
     color: Palette.text,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   sessionDate: {
     color: Palette.textSecondary,
@@ -229,7 +283,7 @@ const styles = StyleSheet.create({
   },
   syncBadgeText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   pillRow: {
     flexDirection: 'row',
@@ -238,10 +292,10 @@ const styles = StyleSheet.create({
   },
   pill: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 4,
   },
   metaLine: {

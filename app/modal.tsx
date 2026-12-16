@@ -5,10 +5,10 @@ import { Palette } from '@/src/core/theme/palette';
 export default function ModalScreen() {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Avícola Visión · YOLO11n</Text>
+      <Text style={styles.title}>EcoVisión · Reciclaje IA</Text>
       <Text style={styles.subtitle}>
-        Detección avícola 100% local y offline (0: Gallina, 1: Gallo, 2: Pollo) con React Native,
-        VisionCamera v5, LiteRT y SQLite.
+        Clasificador Inteligente de Reciclaje 100% offline con YOLOv8n LiteRT: 0=Lata (Tacho
+        Amarillo), 1=Cartón (Tacho Azul) y 2=Vidrio (Tacho Verde).
       </Text>
       <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
     </View>

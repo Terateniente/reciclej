@@ -14,7 +14,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { useCameraPermission } from 'react-native-vision-camera';
-import { POULTRY_CLASSES, type PoultryClassId } from '@/src/core/constants/classes';
+import {
+  RECYCLE_CLASSES,
+  type RecycleClassId,
+  type RecycleClassName,
+} from '@/src/core/constants/classes';
 import { Palette } from '@/src/core/theme/palette';
 import type { Detection } from '@/src/domain/entities/detection';
 import { DetectionOverlay } from '@/src/presentation/camera/DetectionOverlay';
@@ -23,13 +27,13 @@ import { useYoloModel } from '@/src/presentation/camera/useYoloModel';
 import { useAppStore, type ModelInputSize } from '@/src/presentation/store/useAppStore';
 
 function buildSimulatedDetections(tick: number, minConf: number): Detection[] {
-  const driftX = Math.sin(tick * 0.28) * 0.04;
-  const driftY = Math.cos(tick * 0.22) * 0.03;
+  const dx = Math.sin(tick * 0.28) * 0.04;
+  const dy = Math.cos(tick * 0.22) * 0.03;
 
   const base: Array<{
     id: string;
-    classId: PoultryClassId;
-    className: 'Gallina' | 'Gallo' | 'Pollo';
+    classId: RecycleClassId;
+    className: RecycleClassName;
     confidence: number;
     x: number;
     y: number;
@@ -37,54 +41,34 @@ function buildSimulatedDetections(tick: number, minConf: number): Detection[] {
     h: number;
   }> = [
     {
-      id: 'sim-0',
+      id: 'sim-lata',
       classId: 0,
-      className: 'Gallina',
-      confidence: 0.91,
-      x: 0.1 + driftX,
-      y: 0.28 + driftY,
-      w: 0.26,
-      h: 0.24,
-    },
-    {
-      id: 'sim-1',
-      classId: 0,
-      className: 'Gallina',
-      confidence: 0.84,
-      x: 0.44 - driftX * 0.7,
-      y: 0.48 - driftY,
-      w: 0.24,
-      h: 0.22,
-    },
-    {
-      id: 'sim-2',
-      classId: 1,
-      className: 'Gallo',
-      confidence: 0.88,
-      x: 0.62 + driftX * 0.5,
-      y: 0.2 + driftY * 0.6,
-      w: 0.27,
+      className: 'Lata',
+      confidence: 0.96,
+      x: 0.1 + dx,
+      y: 0.28 + dy,
+      w: 0.25,
       h: 0.28,
     },
     {
-      id: 'sim-3',
-      classId: 2,
-      className: 'Pollo',
-      confidence: 0.78,
-      x: 0.22 - driftX * 0.5,
-      y: 0.64 + driftY * 0.8,
-      w: 0.18,
-      h: 0.16,
+      id: 'sim-carton',
+      classId: 1,
+      className: 'Carton',
+      confidence: 0.87,
+      x: 0.42 - dx * 0.6,
+      y: 0.42 - dy,
+      w: 0.34,
+      h: 0.25,
     },
     {
-      id: 'sim-4',
+      id: 'sim-vidrio',
       classId: 2,
-      className: 'Pollo',
-      confidence: 0.69,
-      x: 0.58 + driftX,
-      y: 0.68 - driftY * 0.5,
-      w: 0.17,
-      h: 0.15,
+      className: 'Vidrio',
+      confidence: 0.79,
+      x: 0.65 + dx * 0.5,
+      y: 0.18 + dy * 0.6,
+      w: 0.22,
+      h: 0.34,
     },
   ];
 
@@ -96,8 +80,8 @@ function buildSimulatedDetections(tick: number, minConf: number): Detection[] {
       className: item.className,
       confidence: item.confidence,
       box: {
-        x: Math.max(0.02, Math.min(0.95 - item.w, item.x)),
-        y: Math.max(0.02, Math.min(0.95 - item.h, item.y)),
+        x: Math.max(0.03, Math.min(0.94 - item.w, item.x)),
+        y: Math.max(0.06, Math.min(0.88 - item.h, item.y)),
         width: item.w,
         height: item.h,
       },
@@ -112,41 +96,60 @@ export function CameraScreen() {
       return () => setIsFocused(false);
     }, [])
   );
+
   const { hasPermission, requestPermission } = useCameraPermission();
   const yoloModel = useYoloModel();
 
   const settings = useAppStore((s) => s.settings);
   const liveDetections = useAppStore((s) => s.liveDetections);
   const liveCounts = useAppStore((s) => s.liveCounts);
+  const accumulatedCounts = useAppStore((s) => s.accumulatedCounts);
+  const lastClassTriggerMs = useAppStore((s) => s.lastClassTriggerMs);
+  const lastDetectedBanner = useAppStore((s) => s.lastDetectedBanner);
   const currentFps = useAppStore((s) => s.currentFps);
   const inferenceMs = useAppStore((s) => s.inferenceMs);
   const isSimulationMode = useAppStore((s) => s.isSimulationMode);
   const isRecording = useAppStore((s) => s.isRecording);
   const recordingStartedAt = useAppStore((s) => s.recordingStartedAt);
-  const recordingPeakCounts = useAppStore((s) => s.recordingPeakCounts);
 
   const pushFrameResult = useAppStore((s) => s.pushFrameResult);
   const setSimulationMode = useAppStore((s) => s.setSimulationMode);
+  const resetAccumulatedCounts = useAppStore((s) => s.resetAccumulatedCounts);
   const startRecording = useAppStore((s) => s.startRecording);
   const cancelRecording = useAppStore((s) => s.cancelRecording);
   const stopAndSaveRecording = useAppStore((s) => s.stopAndSaveRecording);
   const updateSettings = useAppStore((s) => s.updateSettings);
 
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [sessionName, setSessionName] = useState('');
   const [sessionNotes, setSessionNotes] = useState('');
 
-  // Auto-enable simulation on Web so the UI can be previewed cleanly
   useEffect(() => {
     if (Platform.OS === 'web' && !isSimulationMode) {
       setSimulationMode(true);
     }
   }, [isSimulationMode, setSimulationMode]);
 
-  // Simulation loop at targetFps when Simulation Mode is active
+  // Cooldown bar refresh timer
+  useEffect(() => {
+    if (!isFocused) return;
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNowMs(t);
+      if (isRecording && recordingStartedAt) {
+        setElapsedSec(Math.floor((t - recordingStartedAt) / 1000));
+      } else {
+        setElapsedSec(0);
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [isFocused, isRecording, recordingStartedAt]);
+
+  // Simulation loop at targetFps
   useEffect(() => {
     if (!isSimulationMode || !isFocused) return;
     let tick = 0;
@@ -154,7 +157,7 @@ export function CameraScreen() {
     const timer = setInterval(() => {
       tick++;
       const simulated = buildSimulatedDetections(tick, settings.confidenceThreshold);
-      pushFrameResult(simulated, settings.targetFps, 24 + (tick % 7));
+      pushFrameResult(simulated, settings.targetFps, 19 + (tick % 8));
     }, intervalMs);
     return () => clearInterval(timer);
   }, [
@@ -164,18 +167,6 @@ export function CameraScreen() {
     settings.confidenceThreshold,
     pushFrameResult,
   ]);
-
-  // Live recording timer
-  useEffect(() => {
-    if (!isRecording || !recordingStartedAt) {
-      setElapsedSec(0);
-      return;
-    }
-    const timer = setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - recordingStartedAt) / 1000));
-    }, 500);
-    return () => clearInterval(timer);
-  }, [isRecording, recordingStartedAt]);
 
   const onViewportLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -202,23 +193,27 @@ export function CameraScreen() {
       setSessionNotes('');
       if (saved) {
         Alert.alert(
-          'Sesión guardada en SQLite',
-          `${saved.name}: ${saved.counts.Gallina} Gallina(s), ${saved.counts.Gallo} Gallo(s), ${saved.counts.Pollo} Pollo(s).`
+          'Sesión registrada',
+          `${saved.name}: ${saved.counts.Lata} Lata(s) · ${saved.counts.Carton} Cartón · ${saved.counts.Vidrio} Vidrio.`
         );
       }
     } catch (err) {
       Alert.alert(
         'Error al guardar',
-        err instanceof Error ? err.message : 'No se pudo guardar la sesión.'
+        err instanceof Error ? err.message : 'No se pudo guardar en SQLite.'
       );
     }
   }, [sessionName, sessionNotes, stopAndSaveRecording]);
 
   const showNativeCamera = !isSimulationMode && Platform.OS !== 'web' && hasPermission;
+  const activeBannerMeta = lastDetectedBanner
+    ? RECYCLE_CLASSES.find((c) => c.name === lastDetectedBanner.className) ?? null
+    : null;
+  const cooldownMs = Math.max(500, settings.cooldownSec * 1000);
 
   return (
     <View style={styles.container}>
-      {/* Camera / Simulation Viewport */}
+      {/* Live Camera / Simulation Viewport */}
       <View style={styles.viewport} onLayout={onViewportLayout}>
         {showNativeCamera ? (
           <NativeYoloCamera
@@ -232,39 +227,46 @@ export function CameraScreen() {
           />
         ) : isSimulationMode ? (
           <View style={styles.simCanvas}>
-            <Text style={styles.simBadge}>MODO SIMULACIÓN YOLO11n</Text>
+            <View style={styles.simPill}>
+              <Ionicons name="sparkles" size={14} color={Palette.warning} />
+              <Text style={styles.simBadge}>MODO SIMULACIÓN YOLOv8n</Text>
+            </View>
             <Text style={styles.simHint}>
-              Generando detecciones sintéticas para validar cajas, conteos, SQLite y reportes.
+              Mostrando detección sintética de Lata, Cartón y Vidrio para probar cajas, cooldown y
+              reportes.
             </Text>
           </View>
         ) : (
           <View style={styles.permissionCard}>
-            <Ionicons name="videocam-outline" size={44} color={Palette.primary} />
-            <Text style={styles.permissionTitle}>Permiso de Cámara Requerido</Text>
+            <View style={styles.permissionIconWrap}>
+              <Ionicons name="scan-outline" size={38} color={Palette.primary} />
+            </View>
+            <Text style={styles.permissionTitle}>Activa la Cámara IA</Text>
             <Text style={styles.permissionText}>
-              Avícola Visión ejecuta YOLO11n localmente en tu teléfono sin conexión a internet y no
-              guarda fotos ni videos.
+              EcoVisión clasifica Latas, Cartón y Vidrio en tiempo real 100% offline con tu modelo
+              YOLOv8n y te indica el tacho exacto.
             </Text>
             <Pressable style={styles.primaryBtn} onPress={requestPermission}>
+              <Ionicons name="camera-outline" size={18} color={Palette.bg} />
               <Text style={styles.primaryBtnText}>Permitir Cámara</Text>
             </Pressable>
             <Pressable
               style={styles.secondaryBtn}
               onPress={() => setSimulationMode(true)}
             >
-              <Text style={styles.secondaryBtnText}>Probar en Modo Simulación</Text>
+              <Text style={styles.secondaryBtnText}>Probar Modo Simulación</Text>
             </Pressable>
           </View>
         )}
 
-        {/* Bounding boxes overlay */}
+        {/* Modern corner-reticle bounding boxes */}
         <DetectionOverlay
           detections={liveDetections}
           width={viewport.width}
           height={viewport.height}
         />
 
-        {/* Top HUD */}
+        {/* Top Floating Glass HUD */}
         <View style={styles.topHud}>
           <View style={styles.telemetryPill}>
             <View
@@ -283,23 +285,27 @@ export function CameraScreen() {
               {isSimulationMode
                 ? 'Simulación'
                 : yoloModel.status === 'ready'
-                  ? `LiteRT · ${yoloModel.delegateLabel}`
+                  ? `YOLOv8n · ${yoloModel.delegateLabel}`
                   : yoloModel.status === 'loading'
-                    ? 'Cargando .tflite...'
-                    : 'Sin modelo .tflite'}
+                    ? 'Cargando IA...'
+                    : 'Sin modelo'}
             </Text>
-            <Text style={styles.telemetryDivider}>|</Text>
+            <Text style={styles.telemetryDivider}>·</Text>
             <Text style={styles.telemetryMetric}>{currentFps.toFixed(1)} FPS</Text>
-            <Text style={styles.telemetryDivider}>|</Text>
-            <Text style={styles.telemetryMetric}>{inferenceMs} ms</Text>
+            <Text style={styles.telemetryDivider}>·</Text>
+            <Text style={styles.telemetryMetric}>{inferenceMs}ms</Text>
           </View>
 
           <View style={styles.hudActions}>
             <Pressable
-              style={[
-                styles.iconBtn,
-                isSimulationMode && styles.iconBtnActive,
-              ]}
+              style={styles.iconBtn}
+              onPress={resetAccumulatedCounts}
+              accessibilityLabel="Reiniciar contadores"
+            >
+              <Ionicons name="refresh-outline" size={18} color={Palette.text} />
+            </Pressable>
+            <Pressable
+              style={[styles.iconBtn, isSimulationMode && styles.iconBtnActive]}
               onPress={() => setSimulationMode(!isSimulationMode)}
               accessibilityLabel="Alternar modo simulación"
             >
@@ -312,72 +318,142 @@ export function CameraScreen() {
             <Pressable
               style={styles.iconBtn}
               onPress={() => setSettingsOpen(true)}
-              accessibilityLabel="Configurar inferencia YOLO"
+              accessibilityLabel="Ajustes de inferencia"
             >
               <Ionicons name="options-outline" size={18} color={Palette.text} />
             </Pressable>
           </View>
         </View>
 
-        {/* Missing .tflite helper banner */}
+        {/* Active Recording Pill */}
+        {isRecording && (
+          <View style={styles.recBanner}>
+            <View style={styles.recDot} />
+            <Text style={styles.recText}>
+              GRABANDO · {elapsedSec}s · {accumulatedCounts.total} reciclados
+            </Text>
+          </View>
+        )}
+
+        {/* Dynamic Recycling Bin Guidance Banner */}
+        {activeBannerMeta && (
+          <View
+            style={[
+              styles.binGuidanceBanner,
+              {
+                borderColor: activeBannerMeta.color,
+                backgroundColor: activeBannerMeta.darkBg,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.binIconBadge,
+                { backgroundColor: activeBannerMeta.color },
+              ]}
+            >
+              <Ionicons name={activeBannerMeta.icon} size={18} color={Palette.bg} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.binGuidanceOverline}>
+                DEPOSITAR {activeBannerMeta.displayName.toUpperCase()} EN
+              </Text>
+              <Text style={[styles.binGuidanceTitle, { color: activeBannerMeta.color }]}>
+                {activeBannerMeta.binName.toUpperCase()} ({activeBannerMeta.binShort.split('·')[1]?.trim()})
+              </Text>
+            </View>
+            <View style={styles.confBadge}>
+              <Text style={styles.confBadgeText}>
+                {Math.round((lastDetectedBanner?.confidence ?? 0) * 100)}%
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* Missing Model Banner (only shown if bundled model not loaded) */}
         {!isSimulationMode && yoloModel.status !== 'ready' && Platform.OS !== 'web' && (
           <View style={styles.modelBanner}>
             <View style={{ flex: 1 }}>
               <Text style={styles.modelBannerTitle}>
                 {yoloModel.status === 'error'
-                  ? 'Error al cargar aves.tflite'
-                  : 'Falta importar tu modelo aves.tflite'}
+                  ? 'Error cargando reciclaje.tflite'
+                  : 'Importar modelo .tflite'}
               </Text>
               <Text style={styles.modelBannerSub}>
-                {yoloModel.errorMessage ??
-                  'Exporta best.pt con scripts/yolo/export_tflite.py e impórtalo aquí o activa el Modo Simulación.'}
+                {yoloModel.errorMessage ?? 'Selecciona reciclaje.tflite o activa el modo simulación.'}
               </Text>
             </View>
             <Pressable style={styles.importBtn} onPress={handleImportModel}>
-              <Text style={styles.importBtnText}>Importar .tflite</Text>
+              <Text style={styles.importBtnText}>Importar</Text>
             </Pressable>
-          </View>
-        )}
-
-        {/* Active Recording Indicator */}
-        {isRecording && (
-          <View style={styles.recBanner}>
-            <View style={styles.recDot} />
-            <Text style={styles.recText}>
-              SESIÓN ACTIVA · {elapsedSec}s · Pico: {recordingPeakCounts.total} aves
-            </Text>
           </View>
         )}
       </View>
 
-      {/* Bottom Live Counts & Session Controls */}
-      <View style={styles.bottomPanel}>
+      {/* Bottom Eco Monitoring Deck */}
+      <View style={styles.bottomDeck}>
+        {/* 3 Recycling Bin Cards with Live Cooldown Progress */}
         <View style={styles.countsRow}>
-          {POULTRY_CLASSES.map((cls) => {
-            const count = liveCounts[cls.name];
+          {RECYCLE_CLASSES.map((cls) => {
+            const inScene = liveCounts[cls.name];
+            const accum = accumulatedCounts[cls.name];
+            const lastTs = lastClassTriggerMs[cls.name];
+            const progress =
+              lastTs === 0 ? 1 : Math.min(1, Math.max(0, (nowMs - lastTs) / cooldownMs));
+            const isActive = inScene > 0;
+
             return (
               <View
                 key={cls.id}
-                style={[styles.countCard, { borderColor: cls.color }]}
+                style={[
+                  styles.binCard,
+                  {
+                    borderColor: isActive ? cls.color : Palette.border,
+                    backgroundColor: isActive ? cls.darkBg : Palette.surfaceElevated,
+                  },
+                ]}
               >
-                <Text style={[styles.countLabel, { color: cls.color }]}>
-                  {cls.id}: {cls.name}
+                <View style={styles.binCardHeader}>
+                  <Ionicons name={cls.icon} size={14} color={cls.color} />
+                  <Text style={[styles.binCardName, { color: cls.color }]} numberOfLines={1}>
+                    {cls.displayName}
+                  </Text>
+                </View>
+
+                <View style={styles.binNumbersRow}>
+                  <Text style={styles.binAccum}>{accum}</Text>
+                  <Text style={styles.binInScene}>+{inScene}</Text>
+                </View>
+
+                <Text style={styles.binSubLabel} numberOfLines={1}>
+                  {cls.binName.replace('Tacho ', '')}
                 </Text>
-                <Text style={styles.countValue}>{count}</Text>
+
+                {/* Cooldown bar */}
+                <View style={styles.cooldownTrack}>
+                  <View
+                    style={[
+                      styles.cooldownFill,
+                      {
+                        width: `${Math.round(progress * 100)}%`,
+                        backgroundColor: progress >= 1 ? cls.color : Palette.textMuted,
+                      },
+                    ]}
+                  />
+                </View>
               </View>
             );
           })}
-          <View style={[styles.countCard, styles.totalCard]}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.countValue}>{liveCounts.total}</Text>
-          </View>
         </View>
 
+        {/* Thumb-Zone Session Action Row */}
         <View style={styles.controlsRow}>
           {!isRecording ? (
             <Pressable style={styles.recordBtn} onPress={startRecording}>
-              <Ionicons name="radio-button-on" size={20} color={Palette.white} />
-              <Text style={styles.recordBtnText}>Iniciar Sesión de Conteo</Text>
+              <Ionicons name="leaf" size={18} color={Palette.bg} />
+              <Text style={styles.recordBtnText}>
+                Iniciar Sesión · {accumulatedCounts.total} acumulados
+              </Text>
             </Pressable>
           ) : (
             <>
@@ -389,8 +465,8 @@ export function CameraScreen() {
                 style={styles.saveRecBtn}
                 onPress={() => setSaveModalOpen(true)}
               >
-                <Ionicons name="save-outline" size={20} color={Palette.bg} />
-                <Text style={styles.saveRecText}>Detener y Guardar</Text>
+                <Ionicons name="checkmark-circle" size={20} color={Palette.bg} />
+                <Text style={styles.saveRecText}>Guardar Sesión</Text>
               </Pressable>
             </>
           )}
@@ -406,16 +482,16 @@ export function CameraScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Guardar Sesión en SQLite</Text>
+            <Text style={styles.modalTitle}>Guardar Sesión de Reciclaje</Text>
             <Text style={styles.modalSubtitle}>
-              Pico registrado — Gallina: {recordingPeakCounts.Gallina} · Gallo:{' '}
-              {recordingPeakCounts.Gallo} · Pollo: {recordingPeakCounts.Pollo}
+              Lata: {accumulatedCounts.Lata} · Cartón: {accumulatedCounts.Carton} · Vidrio:{' '}
+              {accumulatedCounts.Vidrio} (Total: {accumulatedCounts.total})
             </Text>
 
-            <Text style={styles.inputLabel}>Nombre del galpón o lote</Text>
+            <Text style={styles.inputLabel}>Ubicación o Punto Verde</Text>
             <TextInput
               style={styles.input}
-              placeholder="Ej. Galpón Norte — Lote A"
+              placeholder="Ej. Cafetería Central · Módulo 2"
               placeholderTextColor={Palette.textMuted}
               value={sessionName}
               onChangeText={setSessionName}
@@ -424,33 +500,29 @@ export function CameraScreen() {
             <Text style={styles.inputLabel}>Notas (opcional)</Text>
             <TextInput
               style={[styles.input, { height: 72, textAlignVertical: 'top' }]}
-              placeholder="Observaciones de iluminación, alimentación..."
+              placeholder="Observaciones de iluminación o volumen..."
               placeholderTextColor={Palette.textMuted}
               multiline
               value={sessionNotes}
               onChangeText={setSessionNotes}
             />
 
-            <Text style={styles.privacyNote}>
-              Privacidad: solo se almacenan conteos y métricas; ninguna imagen es guardada.
-            </Text>
-
             <View style={styles.modalActions}>
               <Pressable
                 style={styles.modalCancelBtn}
                 onPress={() => setSaveModalOpen(false)}
               >
-                <Text style={styles.modalCancelText}>Seguir contando</Text>
+                <Text style={styles.modalCancelText}>Seguir</Text>
               </Pressable>
               <Pressable style={styles.modalSaveBtn} onPress={handleConfirmSave}>
-                <Text style={styles.modalSaveText}>Guardar</Text>
+                <Text style={styles.modalSaveText}>Guardar en SQLite</Text>
               </Pressable>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* Inference Settings Modal */}
+      {/* Settings Sheet Modal */}
       <Modal
         visible={settingsOpen}
         transparent
@@ -460,13 +532,13 @@ export function CameraScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <ScrollView>
-              <Text style={styles.modalTitle}>Parámetros de Inferencia YOLO11n</Text>
+              <Text style={styles.modalTitle}>Ajustes del Detector YOLOv8n</Text>
 
               <Text style={styles.inputLabel}>
-                Umbral de confianza: {Math.round(settings.confidenceThreshold * 100)}%
+                Confianza mínima: {Math.round(settings.confidenceThreshold * 100)}%
               </Text>
               <View style={styles.chipRow}>
-                {[0.15, 0.25, 0.35, 0.5].map((val) => (
+                {[0.25, 0.35, 0.45, 0.6].map((val) => (
                   <Pressable
                     key={val}
                     style={[
@@ -488,7 +560,32 @@ export function CameraScreen() {
               </View>
 
               <Text style={styles.inputLabel}>
-                FPS objetivo (recomendado 5–10 FPS): {settings.targetFps} FPS
+                Cooldown anti-duplicados: {settings.cooldownSec.toFixed(1)} s
+              </Text>
+              <View style={styles.chipRow}>
+                {[1.5, 3.0, 5.0].map((sec) => (
+                  <Pressable
+                    key={sec}
+                    style={[
+                      styles.chip,
+                      settings.cooldownSec === sec && styles.chipActive,
+                    ]}
+                    onPress={() => updateSettings({ cooldownSec: sec })}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        settings.cooldownSec === sec && styles.chipTextActive,
+                      ]}
+                    >
+                      {sec.toFixed(1)}s
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={styles.inputLabel}>
+                Velocidad objetivo: {settings.targetFps} FPS
               </Text>
               <View style={styles.chipRow}>
                 {[5, 6, 8, 10].map((fps) => (
@@ -539,11 +636,11 @@ export function CameraScreen() {
 
               {Platform.OS !== 'web' && (
                 <Pressable
-                  style={[styles.secondaryBtn, { marginTop: 14 }]}
+                  style={[styles.secondaryBtn, { marginTop: 16 }]}
                   onPress={handleImportModel}
                 >
                   <Text style={styles.secondaryBtnText}>
-                    Cargar / Reemplazar archivo .tflite desde el teléfono
+                    Importar otro modelo .tflite desde el teléfono
                   </Text>
                 </Pressable>
               )}
@@ -552,7 +649,7 @@ export function CameraScreen() {
                 style={[styles.modalSaveBtn, { marginTop: 16 }]}
                 onPress={() => setSettingsOpen(false)}
               >
-                <Text style={styles.modalSaveText}>Listo</Text>
+                <Text style={styles.modalSaveText}>Aplicar y Cerrar</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -569,7 +666,7 @@ const styles = StyleSheet.create({
   },
   viewport: {
     flex: 1,
-    backgroundColor: '#050811',
+    backgroundColor: '#04070E',
     position: 'relative',
     overflow: 'hidden',
   },
@@ -577,20 +674,32 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#0E1729',
+    padding: 28,
+    backgroundColor: '#0A1222',
+  },
+  simPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(250, 204, 21, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(250, 204, 21, 0.35)',
+    marginBottom: 10,
   },
   simBadge: {
     color: Palette.warning,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 1.2,
-    marginBottom: 8,
+    letterSpacing: 1,
   },
   simHint: {
     color: Palette.textSecondary,
     fontSize: 13,
     textAlign: 'center',
+    lineHeight: 19,
     maxWidth: 300,
   },
   permissionCard: {
@@ -600,35 +709,51 @@ const styles = StyleSheet.create({
     padding: 28,
     gap: 12,
   },
+  permissionIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    backgroundColor: 'rgba(52, 211, 153, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
   permissionTitle: {
     color: Palette.text,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 20,
+    fontWeight: '800',
   },
   permissionText: {
     color: Palette.textSecondary,
     fontSize: 13,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 20,
+    maxWidth: 310,
   },
   primaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: Palette.primary,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 10,
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+    borderRadius: 14,
     marginTop: 6,
   },
   primaryBtnText: {
     color: Palette.bg,
-    fontWeight: '700',
-    fontSize: 14,
+    fontWeight: '800',
+    fontSize: 15,
   },
   secondaryBtn: {
     borderWidth: 1,
-    borderColor: Palette.border,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
+    borderColor: Palette.borderStrong,
+    backgroundColor: Palette.surfaceElevated,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
     alignItems: 'center',
   },
   secondaryBtnText: {
@@ -649,12 +774,12 @@ const styles = StyleSheet.create({
   telemetryPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(11, 17, 32, 0.84)',
+    backgroundColor: Palette.surfaceGlass,
     borderWidth: 1,
     borderColor: Palette.border,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
     gap: 6,
   },
   statusDot: {
@@ -665,7 +790,7 @@ const styles = StyleSheet.create({
   telemetryText: {
     color: Palette.text,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   telemetryDivider: {
     color: Palette.textMuted,
@@ -674,17 +799,17 @@ const styles = StyleSheet.create({
   telemetryMetric: {
     color: Palette.textSecondary,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   hudActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(11, 17, 32, 0.84)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Palette.surfaceGlass,
     borderWidth: 1,
     borderColor: Palette.border,
     alignItems: 'center',
@@ -694,51 +819,16 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.warning,
     borderColor: Palette.warning,
   },
-  modelBanner: {
-    position: 'absolute',
-    bottom: 12,
-    left: 12,
-    right: 12,
-    backgroundColor: 'rgba(17, 24, 39, 0.94)',
-    borderWidth: 1,
-    borderColor: Palette.warning,
-    borderRadius: 12,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  modelBannerTitle: {
-    color: Palette.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  modelBannerSub: {
-    color: Palette.textSecondary,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  importBtn: {
-    backgroundColor: Palette.warning,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  importBtnText: {
-    color: Palette.bg,
-    fontSize: 12,
-    fontWeight: '700',
-  },
   recBanner: {
     position: 'absolute',
-    top: 56,
+    top: 58,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.9)',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 16,
+    backgroundColor: 'rgba(225, 29, 72, 0.92)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
     gap: 6,
   },
   recDot: {
@@ -751,44 +841,144 @@ const styles = StyleSheet.create({
     color: Palette.white,
     fontSize: 11,
     fontWeight: '800',
+    letterSpacing: 0.4,
   },
-  bottomPanel: {
+  binGuidanceBanner: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    right: 12,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    padding: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  binIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  binGuidanceOverline: {
+    color: '#CBD5E1',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+  },
+  binGuidanceTitle: {
+    fontSize: 14,
+    fontWeight: '900',
+    marginTop: 1,
+  },
+  confBadge: {
+    backgroundColor: 'rgba(7, 11, 20, 0.7)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  confBadgeText: {
+    color: Palette.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  modelBanner: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    right: 12,
+    backgroundColor: 'rgba(14, 21, 37, 0.95)',
+    borderWidth: 1,
+    borderColor: Palette.warning,
+    borderRadius: 14,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  modelBannerTitle: {
+    color: Palette.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  modelBannerSub: {
+    color: Palette.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  importBtn: {
+    backgroundColor: Palette.warning,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  importBtnText: {
+    color: Palette.bg,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  bottomDeck: {
     backgroundColor: Palette.surface,
     borderTopWidth: 1,
     borderTopColor: Palette.border,
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
     gap: 10,
   },
   countsRow: {
     flexDirection: 'row',
     gap: 8,
   },
-  countCard: {
+  binCard: {
     flex: 1,
-    backgroundColor: Palette.surfaceElevated,
-    borderRadius: 10,
+    borderRadius: 14,
     borderWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 4,
+  },
+  binCardHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
   },
-  totalCard: {
-    borderColor: Palette.border,
-  },
-  countLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  totalLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Palette.textSecondary,
-  },
-  countValue: {
-    color: Palette.text,
-    fontSize: 20,
+  binCardName: {
+    fontSize: 12,
     fontWeight: '800',
+  },
+  binNumbersRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
+  binAccum: {
+    color: Palette.text,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  binInScene: {
+    color: Palette.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  binSubLabel: {
+    color: Palette.textSecondary,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  cooldownTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
+    overflow: 'hidden',
     marginTop: 2,
+  },
+  cooldownFill: {
+    height: '100%',
+    borderRadius: 2,
   },
   controlsRow: {
     flexDirection: 'row',
@@ -796,68 +986,68 @@ const styles = StyleSheet.create({
   },
   recordBtn: {
     flex: 1,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Palette.primaryDark,
-    paddingVertical: 12,
-    borderRadius: 10,
+    backgroundColor: Palette.primary,
+    borderRadius: 14,
     gap: 8,
   },
   recordBtnText: {
-    color: Palette.white,
+    color: Palette.bg,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   cancelRecBtn: {
     flex: 1,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Palette.border,
-    paddingVertical: 12,
-    borderRadius: 10,
+    borderColor: Palette.borderStrong,
+    borderRadius: 14,
     gap: 6,
   },
   cancelRecText: {
     color: Palette.text,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   saveRecBtn: {
-    flex: 1.5,
+    flex: 1.6,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Palette.primary,
-    paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 14,
     gap: 6,
   },
   saveRecText: {
     color: Palette.bg,
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(2, 6, 23, 0.78)',
     justifyContent: 'center',
     padding: 20,
   },
   modalCard: {
     backgroundColor: Palette.surface,
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: Palette.border,
-    padding: 18,
+    borderColor: Palette.borderStrong,
+    padding: 20,
     maxHeight: '85%',
   },
   modalTitle: {
     color: Palette.text,
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
     marginBottom: 4,
   },
@@ -869,52 +1059,49 @@ const styles = StyleSheet.create({
   inputLabel: {
     color: Palette.textSecondary,
     fontSize: 12,
-    fontWeight: '600',
-    marginTop: 10,
+    fontWeight: '700',
+    marginTop: 12,
     marginBottom: 6,
   },
   input: {
     backgroundColor: Palette.bg,
     borderWidth: 1,
     borderColor: Palette.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     color: Palette.text,
     fontSize: 14,
-  },
-  privacyNote: {
-    color: Palette.textMuted,
-    fontSize: 11,
-    marginTop: 10,
   },
   modalActions: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 16,
+    marginTop: 18,
   },
   modalCancelBtn: {
     flex: 1,
-    paddingVertical: 11,
-    borderRadius: 10,
+    minHeight: 46,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderStrong,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalCancelText: {
     color: Palette.textSecondary,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   modalSaveBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 10,
+    flex: 1.4,
+    minHeight: 46,
+    borderRadius: 12,
     backgroundColor: Palette.primary,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalSaveText: {
     color: Palette.bg,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   chipRow: {
     flexDirection: 'row',
@@ -923,8 +1110,8 @@ const styles = StyleSheet.create({
   },
   chip: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderRadius: 10,
     backgroundColor: Palette.bg,
     borderWidth: 1,
     borderColor: Palette.border,
@@ -936,10 +1123,10 @@ const styles = StyleSheet.create({
   chipText: {
     color: Palette.textSecondary,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   chipTextActive: {
     color: Palette.bg,
-    fontWeight: '800',
+    fontWeight: '900',
   },
 });

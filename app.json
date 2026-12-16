@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "Avícola Visión",
+    "name": "EcoVisión",
     "slug": "avicola-vision-rn",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "avicolavision",
-    "userInterfaceStyle": "automatic",
+    "scheme": "ecovision",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.avicolavision.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "Avícola Visión usa la cámara para detectar Gallinas, Gallos y Pollos localmente sin subir ni guardar imágenes."
+        "NSCameraUsageDescription": "EcoVisión usa la cámara para clasificar Latas, Cartón y Vidrio en tiempo real 100% offline."
       }
     },
     "android": {

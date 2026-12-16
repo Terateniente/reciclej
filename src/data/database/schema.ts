@@ -1,4 +1,4 @@
-export const DATABASE_NAME = 'avicola_vision.db';
+export const DATABASE_NAME = 'ecovision_reciclaje.db';
 
 export const CREATE_TABLES_SQL = `
 PRAGMA journal_mode = WAL;
@@ -12,12 +12,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   duration_sec INTEGER NOT NULL,
   avg_fps REAL NOT NULL DEFAULT 0,
   peak_total INTEGER NOT NULL DEFAULT 0,
-  gallina_count INTEGER NOT NULL DEFAULT 0,
-  gallo_count INTEGER NOT NULL DEFAULT 0,
-  pollo_count INTEGER NOT NULL DEFAULT 0,
+  lata_count INTEGER NOT NULL DEFAULT 0,
+  carton_count INTEGER NOT NULL DEFAULT 0,
+  vidrio_count INTEGER NOT NULL DEFAULT 0,
   total_count INTEGER NOT NULL DEFAULT 0,
   avg_confidence REAL NOT NULL DEFAULT 0,
-  model_name TEXT NOT NULL DEFAULT 'aves.tflite',
+  model_name TEXT NOT NULL DEFAULT 'reciclaje.tflite',
   notes TEXT NOT NULL DEFAULT '',
   synced INTEGER NOT NULL DEFAULT 0
 );
@@ -26,9 +26,9 @@ CREATE TABLE IF NOT EXISTS detection_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
   timestamp INTEGER NOT NULL,
-  gallina_count INTEGER NOT NULL DEFAULT 0,
-  gallo_count INTEGER NOT NULL DEFAULT 0,
-  pollo_count INTEGER NOT NULL DEFAULT 0,
+  lata_count INTEGER NOT NULL DEFAULT 0,
+  carton_count INTEGER NOT NULL DEFAULT 0,
+  vidrio_count INTEGER NOT NULL DEFAULT 0,
   total_count INTEGER NOT NULL DEFAULT 0,
   avg_confidence REAL NOT NULL DEFAULT 0,
   fps REAL NOT NULL DEFAULT 0,

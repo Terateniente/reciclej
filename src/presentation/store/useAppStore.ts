@@ -1,13 +1,17 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
-import { YOLO_DEFAULTS } from '@/src/core/constants/classes';
+import {
+  RECYCLE_CLASS_NAMES,
+  YOLO_DEFAULTS,
+  type RecycleClassName,
+} from '@/src/core/constants/classes';
 import {
   countDetections,
   createEmptyCounts,
   type Detection,
   type DetectionSample,
   type InspectionSession,
-  type PoultryCounts,
+  type RecycleCounts,
 } from '@/src/domain/entities/detection';
 import { getSessionRepository } from '@/src/data/repositories/sqliteSessionRepository';
 
@@ -16,18 +20,26 @@ export type ModelInputSize = 640 | 416 | 320;
 export interface InferenceSettings {
   confidenceThreshold: number;
   iouThreshold: number;
+  cooldownSec: number;
   targetFps: number;
   inputSize: ModelInputSize;
   backendUrl: string;
 }
 
 export interface AppState {
-  // Model & inference settings
   settings: InferenceSettings;
 
   // Live camera detection telemetry
   liveDetections: Detection[];
-  liveCounts: PoultryCounts;
+  liveCounts: RecycleCounts;
+  /** Smart cumulative counts updated per class after cooldownSec (ported from 04_detector_reciclaje.py). */
+  accumulatedCounts: RecycleCounts;
+  lastClassTriggerMs: Record<RecycleClassName, number>;
+  lastDetectedBanner: {
+    className: RecycleClassName;
+    confidence: number;
+    timestamp: number;
+  } | null;
   currentFps: number;
   inferenceMs: number;
   isSimulationMode: boolean;
@@ -36,10 +48,9 @@ export interface AppState {
   isRecording: boolean;
   recordingStartedAt: number | null;
   recordingSamples: DetectionSample[];
-  recordingPeakCounts: PoultryCounts;
   recordingPeakTotal: number;
 
-  // Persisted history
+  // Persisted SQLite history
   sessions: InspectionSession[];
   isLoadingSessions: boolean;
   lastError: string | null;
@@ -49,6 +60,7 @@ export interface AppActions {
   updateSettings: (patch: Partial<InferenceSettings>) => void;
   setSimulationMode: (enabled: boolean) => void;
   pushFrameResult: (detections: Detection[], fps: number, inferenceMs: number) => void;
+  resetAccumulatedCounts: () => void;
   clearLiveDetections: () => void;
 
   startRecording: () => void;
@@ -72,11 +84,18 @@ function computeAverageConfidence(detections: readonly Detection[]): number {
   return sum / detections.length;
 }
 
+const INITIAL_TRIGGERS: Record<RecycleClassName, number> = {
+  Lata: 0,
+  Carton: 0,
+  Vidrio: 0,
+};
+
 export const useAppStore = create<AppStore>()(
   subscribeWithSelector((set, get) => ({
     settings: {
       confidenceThreshold: YOLO_DEFAULTS.confidenceThreshold,
       iouThreshold: YOLO_DEFAULTS.iouThreshold,
+      cooldownSec: YOLO_DEFAULTS.cooldownSec,
       targetFps: YOLO_DEFAULTS.targetFps,
       inputSize: YOLO_DEFAULTS.inputSize,
       backendUrl: '',
@@ -84,6 +103,9 @@ export const useAppStore = create<AppStore>()(
 
     liveDetections: [],
     liveCounts: createEmptyCounts(),
+    accumulatedCounts: createEmptyCounts(),
+    lastClassTriggerMs: { ...INITIAL_TRIGGERS },
+    lastDetectedBanner: null,
     currentFps: 0,
     inferenceMs: 0,
     isSimulationMode: false,
@@ -91,7 +113,6 @@ export const useAppStore = create<AppStore>()(
     isRecording: false,
     recordingStartedAt: null,
     recordingSamples: [],
-    recordingPeakCounts: createEmptyCounts(),
     recordingPeakTotal: 0,
 
     sessions: [],
@@ -108,22 +129,61 @@ export const useAppStore = create<AppStore>()(
     pushFrameResult: (detections, fps, inferenceMs) => {
       const counts = countDetections(detections);
       const state = get();
+      const now = Date.now();
+      const cooldownMs = Math.max(500, state.settings.cooldownSec * 1000);
+
+      // Smart per-class cooldown accumulation (exact pattern from D:\Malu\scripts\04_detector_reciclaje.py)
+      const nextAccum = { ...state.accumulatedCounts };
+      const nextTriggers = { ...state.lastClassTriggerMs };
+      let accumChanged = false;
+
+      for (const cls of RECYCLE_CLASS_NAMES) {
+        const seen = counts[cls];
+        if (seen > 0 && now - nextTriggers[cls] >= cooldownMs) {
+          nextTriggers[cls] = now;
+          nextAccum[cls] += seen;
+          accumChanged = true;
+        }
+      }
+      if (accumChanged) {
+        nextAccum.total = nextAccum.Lata + nextAccum.Carton + nextAccum.Vidrio;
+      }
+
+      // Highest confidence detection drives the bin guidance banner
+      let topDet: Detection | null = null;
+      for (let i = 0; i < detections.length; i++) {
+        if (!topDet || detections[i].confidence > topDet.confidence) {
+          topDet = detections[i];
+        }
+      }
+
+      const nextBanner = topDet
+        ? {
+            className: topDet.className,
+            confidence: topDet.confidence,
+            timestamp: now,
+          }
+        : state.lastDetectedBanner && now - state.lastDetectedBanner.timestamp < 1500
+          ? state.lastDetectedBanner
+          : null;
 
       if (!state.isRecording) {
         set({
           liveDetections: detections,
           liveCounts: counts,
+          accumulatedCounts: nextAccum,
+          lastClassTriggerMs: nextTriggers,
+          lastDetectedBanner: nextBanner,
           currentFps: fps,
           inferenceMs,
         });
         return;
       }
 
-      const now = Date.now();
       const lastSample = state.recordingSamples[state.recordingSamples.length - 1];
       const shouldAppendSample = !lastSample || now - lastSample.timestamp >= 1000;
-
       const avgConf = computeAverageConfidence(detections);
+
       const nextSamples = shouldAppendSample
         ? [
             ...state.recordingSamples,
@@ -131,31 +191,30 @@ export const useAppStore = create<AppStore>()(
           ]
         : state.recordingSamples;
 
-      const peakGallina = Math.max(state.recordingPeakCounts.Gallina, counts.Gallina);
-      const peakGallo = Math.max(state.recordingPeakCounts.Gallo, counts.Gallo);
-      const peakPollo = Math.max(state.recordingPeakCounts.Pollo, counts.Pollo);
-      const nextPeakTotal = Math.max(state.recordingPeakTotal, counts.total);
-
       set({
         liveDetections: detections,
         liveCounts: counts,
+        accumulatedCounts: nextAccum,
+        lastClassTriggerMs: nextTriggers,
+        lastDetectedBanner: nextBanner,
         currentFps: fps,
         inferenceMs,
         recordingSamples: nextSamples,
-        recordingPeakCounts: {
-          Gallina: peakGallina,
-          Gallo: peakGallo,
-          Pollo: peakPollo,
-          total: peakGallina + peakGallo + peakPollo,
-        },
-        recordingPeakTotal: nextPeakTotal,
+        recordingPeakTotal: Math.max(state.recordingPeakTotal, counts.total),
       });
     },
+
+    resetAccumulatedCounts: () =>
+      set({
+        accumulatedCounts: createEmptyCounts(),
+        lastClassTriggerMs: { ...INITIAL_TRIGGERS },
+      }),
 
     clearLiveDetections: () =>
       set({
         liveDetections: [],
         liveCounts: createEmptyCounts(),
+        lastDetectedBanner: null,
         currentFps: 0,
         inferenceMs: 0,
       }),
@@ -165,8 +224,9 @@ export const useAppStore = create<AppStore>()(
         isRecording: true,
         recordingStartedAt: Date.now(),
         recordingSamples: [],
-        recordingPeakCounts: createEmptyCounts(),
         recordingPeakTotal: 0,
+        accumulatedCounts: createEmptyCounts(),
+        lastClassTriggerMs: { ...INITIAL_TRIGGERS },
       }),
 
     cancelRecording: () =>
@@ -174,7 +234,6 @@ export const useAppStore = create<AppStore>()(
         isRecording: false,
         recordingStartedAt: null,
         recordingSamples: [],
-        recordingPeakCounts: createEmptyCounts(),
         recordingPeakTotal: 0,
       }),
 
@@ -198,9 +257,14 @@ export const useAppStore = create<AppStore>()(
             nonEmptySamples.length
           : 0;
 
+      const finalCounts =
+        state.accumulatedCounts.total > 0
+          ? state.accumulatedCounts
+          : state.liveCounts;
+
       const sessionTitle =
         name?.trim() ||
-        `Galpón ${new Date(state.recordingStartedAt).toLocaleTimeString('es-ES', {
+        `Punto Verde ${new Date(state.recordingStartedAt).toLocaleTimeString('es-ES', {
           hour: '2-digit',
           minute: '2-digit',
         })}`;
@@ -211,12 +275,12 @@ export const useAppStore = create<AppStore>()(
         startedAt: state.recordingStartedAt,
         endedAt,
         avgFps,
-        peakTotal: state.recordingPeakTotal,
-        counts: state.recordingPeakCounts,
+        peakTotal: Math.max(state.recordingPeakTotal, state.liveCounts.total),
+        counts: finalCounts,
         avgConfidence,
         modelName: state.isSimulationMode
-          ? 'simulador-yolo11n'
-          : `${YOLO_DEFAULTS.modelAssetName} (${state.settings.inputSize}px)`,
+          ? 'Simulador YOLOv8n'
+          : `reciclaje.tflite (${state.settings.inputSize}px)`,
         notes: notes?.trim() ?? '',
         events: samples,
       });
@@ -225,7 +289,6 @@ export const useAppStore = create<AppStore>()(
         isRecording: false,
         recordingStartedAt: null,
         recordingSamples: [],
-        recordingPeakCounts: createEmptyCounts(),
         recordingPeakTotal: 0,
         sessions: [saved, ...state.sessions],
       });
@@ -242,7 +305,7 @@ export const useAppStore = create<AppStore>()(
       } catch (err) {
         set({
           isLoadingSessions: false,
-          lastError: err instanceof Error ? err.message : 'Error cargando sesiones SQLite',
+          lastError: err instanceof Error ? err.message : 'Error cargando SQLite',
         });
       }
     },
@@ -263,39 +326,39 @@ export const useAppStore = create<AppStore>()(
 
       const demos = [
         {
-          name: 'Galpón Norte — Mañana',
+          name: 'Campus Central — Módulo A',
           startedAt: now - 2 * day,
-          endedAt: now - 2 * day + 95_000,
-          avgFps: 8.4,
-          peakTotal: 19,
-          counts: { Gallina: 14, Gallo: 2, Pollo: 6, total: 22 },
-          avgConfidence: 0.84,
-          modelName: 'aves.tflite (640px)',
-          notes: 'Buena iluminación natural.',
+          endedAt: now - 2 * day + 115_000,
+          avgFps: 8.6,
+          peakTotal: 7,
+          counts: { Lata: 14, Carton: 8, Vidrio: 6, total: 28 },
+          avgConfidence: 0.89,
+          modelName: 'reciclaje.tflite (640px)',
+          notes: 'Jornada de clasificación estudiantil.',
           events: [],
         },
         {
-          name: 'Galpón Sur — Control',
+          name: 'Cafetería Norte — Tarde',
           startedAt: now - 1 * day,
-          endedAt: now - 1 * day + 120_000,
-          avgFps: 7.9,
-          peakTotal: 25,
-          counts: { Gallina: 18, Gallo: 3, Pollo: 9, total: 30 },
-          avgConfidence: 0.81,
-          modelName: 'aves.tflite (640px)',
-          notes: 'Alimentación de la tarde.',
+          endedAt: now - 1 * day + 140_000,
+          avgFps: 8.1,
+          peakTotal: 9,
+          counts: { Lata: 21, Carton: 5, Vidrio: 11, total: 37 },
+          avgConfidence: 0.86,
+          modelName: 'reciclaje.tflite (640px)',
+          notes: 'Alto volumen de latas de aluminio y botellas.',
           events: [],
         },
         {
-          name: 'Corral Cría — Revisión',
+          name: 'Laboratorio — Punto Eco',
           startedAt: now - 3 * hour,
-          endedAt: now - 3 * hour + 64_000,
-          avgFps: 9.2,
-          peakTotal: 16,
-          counts: { Gallina: 5, Gallo: 1, Pollo: 14, total: 20 },
-          avgConfidence: 0.87,
-          modelName: 'aves.tflite (416px)',
-          notes: 'Lote juvenil en crecimiento.',
+          endedAt: now - 3 * hour + 75_000,
+          avgFps: 9.4,
+          peakTotal: 6,
+          counts: { Lata: 6, Carton: 12, Vidrio: 4, total: 22 },
+          avgConfidence: 0.84,
+          modelName: 'reciclaje.tflite (640px)',
+          notes: 'Empaques y cajas de suministros.',
           events: [],
         },
       ];
