@@ -1,5 +1,5 @@
 """
-Optional Phase-2 FastAPI backend for Avícola Visión.
+Optional Phase-2 FastAPI backend for EcoVisión (Reciclaje IA).
 Receives ONLY aggregated session counts (zero images) and stores them in SQLite.
 
 Run:
@@ -15,15 +15,15 @@ from typing import List
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-DB_PATH = Path(__file__).parent / "avicola_server.db"
+DB_PATH = Path(__file__).parent / "ecovision_server.db"
 
-app = FastAPI(title="Avícola Visión Sync API", version="1.0.0")
+app = FastAPI(title="EcoVisión Sync API", version="1.0.0")
 
 
 class CountsPayload(BaseModel):
-    gallina: int = Field(ge=0)
-    gallo: int = Field(ge=0)
-    pollo: int = Field(ge=0)
+    lata: int = Field(ge=0)
+    carton: int = Field(ge=0)
+    vidrio: int = Field(ge=0)
     total: int = Field(ge=0)
 
 
@@ -58,9 +58,9 @@ def init_db() -> None:
                 avg_fps REAL NOT NULL,
                 avg_confidence REAL NOT NULL,
                 peak_total INTEGER NOT NULL,
-                gallina INTEGER NOT NULL,
-                gallo INTEGER NOT NULL,
-                pollo INTEGER NOT NULL,
+                lata INTEGER NOT NULL,
+                carton INTEGER NOT NULL,
+                vidrio INTEGER NOT NULL,
                 total INTEGER NOT NULL,
                 model_name TEXT NOT NULL,
                 notes TEXT NOT NULL
@@ -86,7 +86,7 @@ def sync_sessions(payload: SyncRequest) -> dict[str, int]:
                 INSERT OR REPLACE INTO synced_sessions (
                     session_id, name, started_at, ended_at, duration_sec,
                     avg_fps, avg_confidence, peak_total,
-                    gallina, gallo, pollo, total, model_name, notes
+                    lata, carton, vidrio, total, model_name, notes
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -98,9 +98,9 @@ def sync_sessions(payload: SyncRequest) -> dict[str, int]:
                     s.avg_fps,
                     s.avg_confidence,
                     s.peak_total,
-                    s.counts.gallina,
-                    s.counts.gallo,
-                    s.counts.pollo,
+                    s.counts.lata,
+                    s.counts.carton,
+                    s.counts.vidrio,
                     s.counts.total,
                     s.model_name,
                     s.notes,

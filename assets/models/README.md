@@ -1,24 +1,32 @@
-# Modelos YOLO11n (LiteRT / TFLite)
+# Modelos YOLOv8n (LiteRT / TFLite)
 
-Coloca aquí tu modelo exportado como `aves.tflite`:
+El modelo entrenado ya está empaquetado en este repositorio como `reciclaje.tflite` (11.72 MB, YOLOv8n exportado a LiteRT float32).
+
+## Actualizar el modelo
 
 ```powershell
 python scripts/yolo/export_tflite.py --weights best.pt --test-image prueba.jpg --imgsz 640
 ```
 
-Luego tienes **dos formas** de cargarlo en la app React Native:
+Por defecto el script copia el `.tflite` exportado a `assets/models/reciclaje.tflite`.
 
-1. **Empaquetado dentro del APK (recomendado para producción):**
-   Abre `src/core/yolo/modelSource.ts` y cambia `null` por:
+Tienes **dos formas** de cargarlo en la app React Native:
+
+1. **Empaquetado dentro de la app (configuración actual, recomendado para producción):**
+   `src/core/yolo/modelSource.ts` ya carga:
    ```ts
-   export const BUNDLED_MODEL_SOURCE = require('@/assets/models/aves.tflite');
+   export const BUNDLED_MODEL_SOURCE: ModelSource = require('@/assets/models/reciclaje.tflite');
    ```
-   (`metro.config.js` ya está configurado para empaquetar `.tflite`).
+   (`metro.config.js` está configurado para empaquetar archivos `.tflite`.)
 
 2. **Importación dinámica desde el teléfono (sin recompilar):**
-   Copia `aves.tflite` al teléfono y usa el botón **"Importar .tflite"** en la pantalla Cámara.
+   Copia un archivo `.tflite` compatible al teléfono y usa el botón **"Importar .tflite"** dentro de la app.
 
 ## Orden estricto de clases
-- `0`: Gallina
-- `1`: Gallo
-- `2`: Pollo
+- `0`: `Lata` (Tacho Amarillo · Metal)
+- `1`: `Carton` (Tacho Azul · Papel-Cartón)
+- `2`: `Vidrio` (Tacho Verde · Vidrio)
+
+## Formato de tensores
+- Entrada: `[1, 640, 640, 3]` `float32` (RGB normalizado `[0, 1]`)
+- Salida: `[1, 7, 8400]` `float32` (`cx, cy, w, h, Lata, Carton, Vidrio`)

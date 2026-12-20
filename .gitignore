@@ -45,4 +45,4 @@ yarn-error.*
 __pycache__/
 *.pyc
 runs/
-scripts/backend/avicola_server.db
+scripts/backend/*.db

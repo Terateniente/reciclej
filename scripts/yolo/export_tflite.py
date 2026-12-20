@@ -1,6 +1,6 @@
 """
-Export & parity validation script for YOLO11n -> LiteRT (.tflite)
-Project: Avícola Visión (React Native)
+Export & parity validation script for YOLOv8n / YOLO11n -> LiteRT (.tflite)
+Project: EcoVisión — Reciclaje IA (React Native)
 
 Usage:
   python scripts/yolo/export_tflite.py --weights best.pt --test-image prueba.jpg --imgsz 640
@@ -14,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-EXPECTED_CLASSES = {0: "Gallina", 1: "Gallo", 2: "Pollo"}
+EXPECTED_CLASSES = {0: "Lata", 1: "Carton", 2: "Vidrio"}
 
 
 def validate_class_order(names: dict[int, str]) -> None:
@@ -41,7 +41,7 @@ def run_predict_summary(model, image_path: Path, conf: float, label: str) -> dic
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Exportar YOLO11n .pt a LiteRT (.tflite) y validar paridad.")
+    parser = argparse.ArgumentParser(description="Exportar YOLO .pt a LiteRT (.tflite) y validar paridad.")
     parser.add_argument("--weights", required=True, help="Ruta al archivo best.pt entrenado")
     parser.add_argument("--test-image", help="Imagen de prueba (ej. prueba.jpg) para validar .pt vs .tflite")
     parser.add_argument("--imgsz", type=int, default=640, choices=[320, 416, 640], help="Tamaño de entrada")
@@ -50,7 +50,7 @@ def main() -> int:
     parser.add_argument("--data", help="Ruta a data.yaml (requerida para calibración INT8)")
     parser.add_argument(
         "--dest",
-        default="assets/models/aves.tflite",
+        default="assets/models/reciclaje.tflite",
         help="Ruta destino dentro del proyecto React Native",
     )
     args = parser.parse_args()
